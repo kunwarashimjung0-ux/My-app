@@ -151,7 +151,16 @@ function draw(ctx, t, elim, opts = {}) {
 
     // the most recently cut club leaves a fading ghost so the eye can follow it
     const isFinalFew = survivors.length <= 3;
-    D.crest(ctx, x, y, radius, c, { label: survivors.length <= 8 });
+    // Badges in the ring: same neon arc + ball unit as everywhere else. The
+    // football is cheap (a handful of paths), so 46 of them a frame is fine;
+    // uploaded crests are only ever a couple of clubs at a time.
+    const img = crestFor(row.team, opts.assets, elim);
+    D.badge(ctx, x, y, radius, c, {
+      image: img,
+      // the ring slows its spin for the final few, which reads as breathing
+      spin: -Math.PI / 2 + (survivors.length <= 6 ? Math.sin(t * 1.6) * 0.5 : 0),
+      gapAngle: Math.PI * (survivors.length <= 6 ? 0.62 : 0.5),
+    });
 
     if (isFinalFew) {
       // name the last few clubs still standing
@@ -257,9 +266,9 @@ function draw(ctx, t, elim, opts = {}) {
     const c = club(w.team);
     const p = T.win(t, tm.winnerAt, tm.winnerAt + 0.7);
 
-    ctx.save();
-    ctx.globalAlpha = T.easeOut(p);
-    // hard cut to a clean scene, same discipline as the other templates
+    // The base is painted at full opacity BEFORE any fade, so the outgoing ring
+    // and its readouts can never ghost through the winner card. Fading the base
+    // with everything else was showing the old numbers underneath.
     const base = ctx.createLinearGradient(0, 0, T.W * 0.5, T.H);
     base.addColorStop(0, 'rgba(9,7,20,1)');
     base.addColorStop(0.55, 'rgba(17,11,36,1)');
@@ -267,36 +276,44 @@ function draw(ctx, t, elim, opts = {}) {
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, T.W, T.H);
 
-    D.glow(ctx, T.W / 2, 700, 460, rgba('#ffd447', 0.22 * p));
+    ctx.save();
+    ctx.globalAlpha = T.easeOut(p);
 
-    D.trophy(ctx, T.W / 2, 566, 150, { fill: '#ffd447', line: 'rgba(28,18,2,0.6)' });
+    D.glow(ctx, T.W / 2, 790, 520, rgba('#ffd447', 0.22 * p));
+
+    // the winner gets a full badge, ball-or-crest, sized to sit under the trophy
+    D.badge(ctx, T.W / 2, 790, 120, c, {
+      image: crestFor(w.team, opts.assets, elim),
+      spin: -Math.PI / 2 + Math.sin(t * 1.1) * 0.22,
+      gapAngle: Math.PI * 0.56,
+    });
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `700 22px ${T.FONT.bold}`;
     ctx.fillStyle = 'rgba(255,255,255,0.4)';
-    ctx.fillText('LAST TO STAY', T.W / 2, 704);
+    ctx.fillText('LAST TO STAY', T.W / 2, 962);
 
     const name = shortDisplay(w.team).toUpperCase();
     const size = fitText(ctx, name, 800, 68, T.W - 160, T.FONT.black);
     ctx.font = `800 ${size}px ${T.FONT.black}`;
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(name, T.W / 2, 776);
+    ctx.fillText(name, T.W / 2, 1052);
 
     ctx.font = `800 30px ${T.FONT.black}`;
     ctx.fillStyle = '#ffd447';
-    ctx.fillText(`${w.score} ${elim.unit}`, T.W / 2, 838);
+    ctx.fillText(`${w.score} ${elim.unit}`, T.W / 2, 1126);
 
     ctx.font = `600 21px ${T.FONT.semi}`;
     ctx.fillStyle = 'rgba(255,255,255,0.34)';
     ctx.fillText(
       `${w.titles} TITLES · BEST FINISH ${ord(w.best)} · ${w.seasons} SEASONS`,
-      T.W / 2, 890,
+      T.W / 2, 1186,
     );
 
     ctx.font = `700 24px ${T.FONT.bold}`;
     ctx.fillStyle = 'rgba(255,255,255,0.62)';
-    ctx.fillText(opts.credits && opts.credits.question ? opts.credits.question : 'DID YOU GUESS IT?', T.W / 2, 1010);
+    ctx.fillText(opts.credits && opts.credits.question ? opts.credits.question : 'DID YOU GUESS IT?', T.W / 2, 1320);
     ctx.restore();
   }
 
@@ -316,4 +333,26 @@ function ord(p) {
   return p === 1 ? '1ST' : p === 2 ? '2ND' : p === 3 ? '3RD' : `${p}TH`;
 }
 
-module.exports = { META, duration, timing, draw, background, cutCount };
+/** Asset key for a club, so an uploaded crest can be found by team name. */
+function crestKey(team) {
+  return 'crest_' + String(team).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+}
+
+/**
+ * The crest to put inside a club's badge, or null to keep the drawn football.
+ *
+ * Accepts either a per-club key (`crest_manchester_united`, used by the CLI and
+ * by any caller that knows every club) or the app's two upload slots, where A
+ * is the winner and B the runner-up — the only two clubs a viewer can name up
+ * front in an elimination video.
+ */
+function crestFor(team, assets, elim) {
+  const a = assets || {};
+  const byName = a[crestKey(team)];
+  if (byName) return byName;
+  if (elim && elim.winner && team === elim.winner.team && a.crestA) return a.crestA;
+  if (elim && elim.runnerUp && team === elim.runnerUp.team && a.crestB) return a.crestB;
+  return null;
+}
+
+module.exports = { META, duration, timing, draw, background, cutCount, crestKey, crestFor };

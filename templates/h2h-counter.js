@@ -256,8 +256,8 @@ function drawLive(ctx, t, stats, A, B, tm, assets = {}) {
   const crestP = T.win(t, 0.05, 0.8);
   const slide = T.easeOutBack(crestP);
   D.withFade(ctx, T.clamp(crestP * 1.6), 0, () => {
-    D.crest(ctx, T.lerp(-90, T.W / 2 - 300, slide), G.crestY, G.crestR, A, { image: crestA });
-    D.crest(ctx, T.lerp(T.W + 90, T.W / 2 + 300, slide), G.crestY, G.crestR, B, { image: crestB });
+    D.badge(ctx, T.lerp(-90, T.W / 2 - 300, slide), G.crestY, G.crestR, A, { image: crestA });
+    D.badge(ctx, T.lerp(T.W + 90, T.W / 2 + 300, slide), G.crestY, G.crestR, B, { image: crestB });
   });
   D.withFade(ctx, T.win(t, 0.5, 0.9), 0, () => {
     ctx.textAlign = 'center';
@@ -621,8 +621,8 @@ function drawEnd(ctx, t, tm, stats, A, B, question, assets = {}) {
   });
 
   // crests + VS
-  D.crest(ctx, T.W / 2 - 108, y + 96, 48, A, { image: assets.crestA });
-  D.crest(ctx, T.W / 2 + 108, y + 96, 48, B, { image: assets.crestB });
+  D.badge(ctx, T.W / 2 - 108, y + 96, 48, A, { image: assets.crestA });
+  D.badge(ctx, T.W / 2 + 108, y + 96, 48, B, { image: assets.crestB });
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = `700 26px ${T.FONT.bold}`;

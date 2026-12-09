@@ -322,7 +322,7 @@ function draw(ctx, t, j, opts = {}) {
   /* --- crest + name --- */
   const cp = T.win(t, 0.05, 0.85);
   D.withFade(ctx, T.clamp(cp * 1.5), 0, () => {
-    D.crest(ctx, T.W / 2, G.crestY, G.crestR, A, { image: assets.crestA || null });
+    D.badge(ctx, T.W / 2, G.crestY, G.crestR, A, { image: assets.crestA || null });
   });
 
   const hp = T.win(t, 0.25, 1.0);

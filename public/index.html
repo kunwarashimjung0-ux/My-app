@@ -859,7 +859,9 @@ function renderEliminationSummary(d) {
   $('sB').textContent = d.runnerUp ? d.runnerUp.score : '–';
   $('nA').textContent = 'clubs in';
   $('nB').textContent = 'runner-up';
-  $('capA').textContent = '';
+  // the two crest slots are live here: A dresses the winner, B the runner-up
+  $('capA').textContent = `Winner crest (${d.winner.team.split(' ').pop()})`;
+  $('capB').textContent = `Runner-up crest (${d.runnerUp ? d.runnerUp.team.split(' ').pop() : '–'})`;
 
   const max = Math.max(d.winner.score, 1);
   $('barA').style.cssText = `width:100%;background:${d.aClub ? d.aClub.c1 : '#ffd447'}`;

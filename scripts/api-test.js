@@ -221,6 +221,52 @@ function draftSeason(d) { return d.match.season; }
   check('last to stay renders a frame', elimFrame.status === 200
     && elimFrame.headers.get('content-type') === 'image/png');
 
+  /* ---- the badge: a ball until a logo is uploaded ---- */
+  const { createCanvas, loadImage } = require('@napi-rs/canvas');
+  const D = require('../lib/draw');
+  const { club } = require('../lib/clubs');
+  D.registerFonts();
+  const centrePixel = (opts) => {
+    const c = createCanvas(240, 240);
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#0d0a1a';
+    ctx.fillRect(0, 0, 240, 240);
+    D.badge(ctx, 120, 120, 80, club('Arsenal'), opts);
+    return [...ctx.getImageData(120, 120, 1, 1).data].join(',');
+  };
+  const withBall = centrePixel({});
+  const logoImg = await loadImage(require('path').join(__dirname, '..', 'analysis', 'testdata', 'crest.png'));
+  const withLogo = centrePixel({ image: logoImg });
+  check('a badge draws a ball when no crest is uploaded',
+    withBall !== withLogo, `${withBall} vs ${withLogo}`);
+  check('uploading a crest replaces the ball in the badge',
+    withLogo.startsWith('5,85,180') || withLogo !== withBall, withLogo);
+
+  // and the ring must find an uploaded crest by team name
+  const tplLts = require('../templates/last-to-stay');
+  check('the elimination ring can address a crest by club',
+    tplLts.crestKey('Manchester United') === 'crest_manchester_united',
+    tplLts.crestKey('Manchester United'));
+
+  // the app only has slots A and B, so those must map onto the two clubs a
+  // viewer can actually name in an elimination video
+  const elimData = require('../lib/stats').elimination('seasons');
+  const fake = { crestA: 'A.png', crestB: 'B.png' };
+  check('crest slot A dresses the winner',
+    tplLts.crestFor(elimData.winner.team, fake, elimData) === 'A.png');
+  check('crest slot B dresses the runner-up',
+    tplLts.crestFor(elimData.runnerUp.team, fake, elimData) === 'B.png');
+  check('every other club keeps the drawn ball',
+    tplLts.crestFor('Luton Town', fake, elimData) === null);
+
+  // the ball badge must not throw at the sizes the ring actually uses
+  check('a badge renders across the whole size range',
+    [26, 38, 54, 96, 120].every((r) => {
+      const c = createCanvas(r * 2 + 20, r * 2 + 20);
+      D.badge(c.getContext('2d'), r + 10, r + 10, r, club('Everton'));
+      return true;
+    }));
+
   const up = await fetch(`${BASE}/api/upload/crest`, {
     method: 'POST', headers: { 'content-type': 'image/png' },
     body: require('fs').readFileSync(require('path').join(__dirname, '..', 'analysis', 'testdata', 'crest.png')),

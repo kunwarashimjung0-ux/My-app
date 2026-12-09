@@ -106,8 +106,8 @@ function draw(ctx, t, dive, opts = {}) {
   /* ---------------- crests + score ---------------- */
   const cp = T.win(t, 0.05, 0.85);
   D.withFade(ctx, T.clamp(cp * 1.5), 0, () => {
-    D.crest(ctx, T.W / 2 - 268, G.crestY, G.crestR, A, { image: assets.crestA || null });
-    D.crest(ctx, T.W / 2 + 268, G.crestY, G.crestR, B, { image: assets.crestB || null });
+    D.badge(ctx, T.W / 2 - 268, G.crestY, G.crestR, A, { image: assets.crestA || null });
+    D.badge(ctx, T.W / 2 + 268, G.crestY, G.crestR, B, { image: assets.crestB || null });
   });
 
   const hp = T.win(t, 0.2, 0.95);

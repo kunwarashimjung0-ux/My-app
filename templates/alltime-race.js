@@ -316,18 +316,24 @@ function draw(ctx, t, race, opts = {}) {
       ctx.textBaseline = 'middle';
       ctx.font = `700 20px ${T.FONT.bold}`;
       ctx.fillStyle = 'rgba(255,255,255,0.34)';
-      ctx.fillText('MOST POINTS IN PREMIER LEAGUE HISTORY', T.W / 2, G.listBottom + 44);
+      ctx.fillText('MOST POINTS IN PREMIER LEAGUE HISTORY', T.W / 2, G.listBottom + 36);
+
+      // the champion's badge, ball until a crest is uploaded
+      D.badge(ctx, T.W / 2, G.listBottom + 104, 52, cc, {
+        image: (opts.assets || {}).crestA || null,
+        spin: -Math.PI / 2 + Math.sin(t * 1.1) * 0.2,
+      });
 
       const name = shortDisplay(champ.team).toUpperCase();
       const size = fitText(ctx, name, 800, 46, T.W - 200, T.FONT.black);
       ctx.font = `800 ${size}px ${T.FONT.black}`;
       ctx.fillStyle = cc.c1 === '#FFFFFF' ? '#ffffff' : D.shade(cc.c1, 0.4);
-      ctx.fillText(name, T.W / 2, G.listBottom + 92);
+      ctx.fillText(name, T.W / 2, G.listBottom + 182);
     });
   }
 
-  /* --- footer --- */
-  D.withFade(ctx, T.win(t, 1.0, 1.7), 0, () => {
+  /* --- footer (hidden once the champion card takes the bottom) --- */
+  if (t < tm.raceEnd + 0.5) D.withFade(ctx, T.win(t, 1.0, 1.7), 0, () => {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `600 21px ${T.FONT.semi}`;
