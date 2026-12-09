@@ -1,0 +1,7 @@
+# Downloaded source videos and derived analysis artifacts
+google_drive/
+analysis/frames/
+analysis/crops/
+analysis/ends/
+analysis/thumbs/
+*.mp4
