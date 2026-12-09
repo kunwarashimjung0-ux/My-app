@@ -216,18 +216,29 @@ function draw(ctx, t, rec, opts = {}) {
         ctx.textAlign = 'center';
         ctx.font = `800 14px ${T.FONT.bold}`;
         ctx.fillStyle = rgba(card.colour, 0.9);
-        ctx.fillText(card.label, x + w / 2, G.moversY + 30);
+        ctx.fillText(card.label, x + w / 2, G.moversY + 26);
+
+        // a badge on the champion's card, so the best club in the video carries
+        // the same mark as everywhere else; the mover cards keep their arrows
+        if (card.dir === 'cup') {
+          D.badge(ctx, x + w / 2, G.moversY + 118, 38, c, {
+            image: (opts.assets || {}).crestA || null,
+            spin: -Math.PI / 2 + Math.sin(t * 1.1) * 0.2,
+          });
+        }
 
         const nm = fitText(ctx, shortDisplay(card.team), 800, 22, w - 30, T.FONT.black);
         ctx.font = `800 ${nm}px ${T.FONT.black}`;
         ctx.fillStyle = '#ffffff';
-        ctx.fillText(shortDisplay(card.team), x + w / 2, G.moversY + 74);
+        ctx.fillText(shortDisplay(card.team), x + w / 2, G.moversY + 60);
 
         if (card.dir === 'cup') {
-          D.trophy(ctx, x + w / 2, G.moversY + 138, 56, { fill: '#ffd447', line: 'rgba(28,18,2,0.6)' });
-          ctx.font = `800 20px ${T.FONT.black}`;
+          D.trophy(ctx, x + w / 2 - 44, G.moversY + 178, 28, { fill: '#ffd447', line: 'rgba(28,18,2,0.6)' });
+          ctx.textAlign = 'left';
+          ctx.font = `800 21px ${T.FONT.black}`;
           ctx.fillStyle = '#ffd447';
-          ctx.fillText(`${card.pts} PTS`, x + w / 2, G.moversY + 184);
+          ctx.fillText(`${card.pts} PTS`, x + w / 2 - 22, G.moversY + 186);
+          ctx.textAlign = 'center';
         } else {
           ctx.font = `800 34px ${T.FONT.black}`;
           ctx.fillStyle = card.colour;

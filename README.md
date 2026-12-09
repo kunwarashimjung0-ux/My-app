@@ -83,9 +83,22 @@ generated board. Both are uploaded in the app, handled once at upload time, and 
 decoded images for the render.
 
 **Crests** (per club). PNG, JPG, WebP or SVG, up to 12 MB. Centre-cropped square,
-supersampled to 320×320, lightly sharpened, then drawn as a glowing badge on a dark glass
-disc so both light and dark crests read against the neon background. Drop them on the two
-crest slots, or drag and drop onto the box.
+supersampled to 320×320, lightly sharpened, then drawn inside the club badge so both light
+and dark crests read against the neon background. Drop them on the two crest slots, or drag
+and drop onto the box.
+
+Every club is drawn as a **badge**: a football inside a neon arc ring with a gap and two
+bright end caps, in the club's own colour. That is what shows before a logo is uploaded —
+no coloured initials, no empty circles. Upload a crest and the logo takes the ball's place
+inside the same ring, at the same size, so a video never changes shape between a badged and
+an unbadged club.
+
+![Club badge: a drawn football in the neon ring, replaced by an uploaded crest](media/badge-proof.png)
+
+This applies everywhere a club appears: the head-to-head header, club journey, match deep
+dive, the all-time race champion card, the season recap and all 46 rings in *last to stay*.
+Where a video has only one or two clubs worth badging, the two upload slots map onto them —
+in *last to stay*, slot A is the winner and slot B the runner-up (the preview labels both).
 
 **Player photos** (per club, optional). Upload a face and the app produces three files:
 
