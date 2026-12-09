@@ -24,6 +24,7 @@ const TEMPLATES = {
   'club-journey': require('./templates/club-journey'),
   'alltime-race': require('./templates/alltime-race'),
   'record-breakers': require('./templates/record-breakers'),
+  'match-deep-dive': require('./templates/match-deep-dive'),
 };
 
 /**
@@ -35,13 +36,15 @@ const TEMPLATES = {
 const inputOf = (tpl) => (tpl.META && tpl.META.input) || 'pair';
 
 /** Build the stats bundle a template wants, or null if there is no data. */
-function bundleFor(tpl, a, b) {
+function bundleFor(tpl, a, b, third) {
   const kind = inputOf(tpl);
   if (kind === 'none') {
     // league-wide templates pick their own dataset
     return tpl.META.dataset === 'records' ? stats.records() : stats.allTimeTable('pl');
   }
   if (kind === 'single') return stats.clubJourney(a);
+  // a template can ask for one specific meeting rather than the whole record
+  if (tpl.META.dataset === 'meeting') return stats.matchDeepDive(a, b, third);
   return stats.headToHead(a, b);
 }
 
@@ -125,7 +128,7 @@ function preview(req, res) {
   if (pair && !b) return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
   if (pair && a === b) return res.status(400).json({ error: 'pick two different clubs' });
 
-  const full = bundleFor(tpl, a, b);
+  const full = bundleFor(tpl, a, b, req.query.meeting);
   if (!full) {
     return res.status(404).json({
       error: 'no_meetings',
@@ -167,6 +170,20 @@ function preview(req, res) {
     });
   }
 
+  if (inputOf(tpl) === 'pair' && tpl.META.dataset === 'meeting') {
+    const { meetings, before, after, ...rest } = full;
+    return res.json({
+      template,
+      input: 'pair',
+      meeting: true,
+      ...rest,
+      aClub: club(full.match.home),
+      bClub: club(full.match.away),
+      meetingCount: meetings.length,
+      duration: tpl.duration(full, {}),
+    });
+  }
+
   const { chips, series, ...rest } = full;
   res.json({
     template,
@@ -181,6 +198,21 @@ function preview(req, res) {
 
 app.get('/api/preview', preview);
 app.get('/api/h2h', preview);   // kept for older clients
+
+/** Every recorded meeting between two clubs — powers the meeting picker. */
+app.get('/api/meetings', (req, res) => {
+  const a = resolveTeam(req.query.a);
+  const b = resolveTeam(req.query.b);
+  if (!a || !b) return res.status(400).json({ error: 'unknown_team' });
+  const list = stats.meetings(a, b);
+  res.json({
+    count: list.length,
+    meetings: list.map((m, i) => ({
+      i, date: m.date, season: m.season, comp: m.comp,
+      home: m.home, away: m.away, hg: m.hg, ag: m.ag, label: m.label,
+    })),
+  });
+});
 
 /** A single frame as PNG — powers the scrubber preview. */
 app.get('/api/frame', async (req, res) => {
@@ -197,7 +229,7 @@ app.get('/api/frame', async (req, res) => {
     const rb = pair ? resolveTeam(b) : null;
     if (kind !== 'none' && !ra) return res.status(400).json({ error: 'unknown_team' });
     if (pair && !rb) return res.status(400).json({ error: 'unknown_team' });
-    const h = bundleFor(tpl, ra, rb);
+    const h = bundleFor(tpl, ra, rb, req.query.meeting);
     if (!h) return res.status(404).json({ error: 'no_meetings' });
     const dur = tpl.duration(h, { features: pair ? players : [] });
     const tt = Math.max(0, Math.min(parseFloat(t) || 0, dur - 0.05));
@@ -264,7 +296,7 @@ app.post('/api/render', (req, res) => {
     return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
   }
 
-  const h = bundleFor(tpl, ra, rb);
+  const h = bundleFor(tpl, ra, rb, req.body && req.body.meeting);
   if (!h) return res.status(404).json({ error: 'no_meetings' });
 
   const id = crypto.randomBytes(8).toString('hex');
@@ -310,7 +342,7 @@ app.post('/api/render-sync', async (req, res) => {
     const rb = pair ? resolveTeam(b) : null;
     if (kind !== 'none' && !ra) return res.status(400).json({ error: 'bad request' });
     if (pair && !rb) return res.status(400).json({ error: 'bad request' });
-    const h = bundleFor(tpl, ra, rb);
+    const h = bundleFor(tpl, ra, rb, (req.body || {}).meeting);
     if (!h) return res.status(400).json({ error: 'bad request' });
     const r = await R.render({ template: tpl, stats: h, preset, bg, credits: { question } });
     res.json(r);

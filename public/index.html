@@ -118,6 +118,13 @@
   .pickers.one{grid-template-columns:1fr}
   .pickers.one #pickerB,.pickers.one #vsDivider{display:none}
 
+  .field select{
+    width:100%;padding:12px 14px;border-radius:10px;font:inherit;font-size:14px;
+    background:rgba(255,255,255,.05);color:#e9e7f5;
+    border:1px solid rgba(255,255,255,.1);
+  }
+  .field select:focus{outline:none;border-color:var(--pink)}
+
   /* ---------- options ---------- */
   .row{display:flex;gap:10px;flex-wrap:wrap}
   .seg{display:flex;gap:6px;background:rgba(255,255,255,.045);padding:5px;border-radius:13px;flex-wrap:wrap}
@@ -240,6 +247,9 @@
           <button data-template="record-breakers">
             <b>Record breakers</b><span>Biggest thrashings, wildest games</span>
           </button>
+          <button data-template="match-deep-dive">
+            <b>One match</b><span>Any meeting, in full context</span>
+          </button>
         </div>
       </div>
 
@@ -257,6 +267,11 @@
             <input id="teamB" placeholder="Team B — e.g. Man City" autocomplete="off" spellcheck="false" />
             <div class="results" id="resB"></div>
           </div>
+        </div>
+
+        <div class="field" id="meetingBox" style="display:none">
+          <div class="label">Which meeting</div>
+          <select id="meetingPick"></select>
         </div>
 
         <div class="summary" id="summary">
@@ -429,7 +444,7 @@ if (typeof window.fetch !== 'function') {
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  template: 'h2h-counter', single: false, none: false,
+  template: 'h2h-counter', single: false, none: false, meeting: false, meetingIdx: 0, meetings: [],
   a: null, b: null, dur: 0, t: 0,
   bg: 'midnight', preset: 'standard', audio: 'lofi', question: 'DID YOU GUESS IT?',
   teams: [], foc: null, idx: 0, job: null, poll: null, hasResult: false,
@@ -675,7 +690,9 @@ function update() {
   }
   const playersQ = encodeURIComponent(JSON.stringify(playerList()));
   const bArg = state.single ? '' : `&b=${encodeURIComponent(state.b.name)}`;
-  fetch(`/api/preview?template=${state.template}&a=${encodeURIComponent(state.a.name)}${bArg}&players=${playersQ}`)
+  const mArg = state.meeting ? `&meeting=${state.meetingIdx}` : '';
+  if (state.meeting) loadMeetings();
+  fetch(`/api/preview?template=${state.template}&a=${encodeURIComponent(state.a.name)}${bArg}${mArg}&players=${playersQ}`)
     .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
     .then(({ ok, d }) => {
       if (!ok) {
@@ -729,6 +746,35 @@ function update() {
     })
     .catch(() => showWarn('Could not load stats.'));
 }
+/** Fetch the recorded meetings so the picker can offer them. */
+let meetingsFor = '';
+function loadMeetings() {
+  if (!state.meeting || !state.a || !state.b) return;
+  const key = state.a.name + '|' + state.b.name;
+  if (key === meetingsFor) return;
+  meetingsFor = key;
+  fetch(`/api/meetings?a=${encodeURIComponent(state.a.name)}&b=${encodeURIComponent(state.b.name)}`)
+    .then((r) => r.json())
+    .then((d) => {
+      state.meetings = d.meetings || [];
+      state.meetingIdx = Math.min(state.meetingIdx, Math.max(state.meetings.length - 1, 0));
+      renderMeetingPicker();
+    })
+    .catch(() => { state.meetings = []; });
+}
+
+function renderMeetingPicker() {
+  const box = $('meetingBox');
+  const sel = $('meetingPick');
+  if (!box || !sel) return;
+  const list = state.meetings;
+  box.style.display = list.length > 1 ? '' : 'none';
+  sel.innerHTML = list.map((m, i) => {
+    const tag = `${m.home} ${m.label} ${m.away}`;
+    return `<option value="${i}"${i === state.meetingIdx ? ' selected' : ''}>${tag} — ${m.season}</option>`;
+  }).join('');
+}
+
 /** The league-wide type has no fixture, so it previews on its own terms. */
 function updateLeagueWide() {
   $('go').disabled = state.job === 'running';
@@ -884,6 +930,9 @@ document.querySelectorAll('#typeSeg button').forEach((b) => {
     state.template = b.dataset.template;
     state.single = state.template === 'club-journey';
     state.none = state.template === 'alltime-race' || state.template === 'record-breakers';
+    state.meeting = state.template === 'match-deep-dive';
+    state.meetingIdx = 0;
+    state.meetings = [];
     applyTemplateLayout();
     state.t = 0;
     $('done').classList.remove('show');
@@ -902,6 +951,17 @@ function applyTemplateLayout() {
 
   const card = $('matchupCard');
   if (card) card.style.display = state.none ? 'none' : '';
+}
+
+const meetingPick = $('meetingPick');
+if (meetingPick) {
+  meetingPick.onchange = (e) => {
+    state.meetingIdx = parseInt(e.target.value, 10) || 0;
+    state.t = 0;
+    $('done').classList.remove('show');
+    $('vid').style.display = 'none';
+    update();
+  };
 }
 
 document.querySelectorAll('#bgSeg button').forEach((b) => {
@@ -950,6 +1010,7 @@ $('go').onclick = async () => {
         a: state.none ? null : state.a.name,
         b: (state.single || state.none) ? null : state.b.name,
         template: state.template,
+        meeting: state.meeting ? state.meetingIdx : undefined,
         preset: state.preset, bg: state.bg, audio: state.audio,
         question: state.question, assets: assetMap(), players: playerList(),
       }),

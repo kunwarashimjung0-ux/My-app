@@ -11,6 +11,9 @@ const check = (n, c, d = '') => {
   else { fail++; console.log(`  \x1b[31m✗\x1b[0m ${n}${d ? ` — ${d}` : ''}`); }
 };
 
+/** the season string for a deep-dive payload */
+function draftSeason(d) { return d.match.season; }
+
 (async () => {
   console.log('\n\x1b[1mBalls of Neon — API test\x1b[0m\n');
 
@@ -116,6 +119,46 @@ const check = (n, c, d = '') => {
   const recFrame = await fetch(`${BASE}/api/frame?template=record-breakers&t=7`);
   check('record breakers renders a frame', recFrame.status === 200
     && recFrame.headers.get('content-type') === 'image/png');
+
+  /* ---- one match: a specific meeting, not the whole record ---- */
+  const meet = await (await fetch(`${BASE}/api/meetings?a=Southampton&b=Leicester%20City`)).json();
+  check('meetings lists every recorded game', meet.count === 34, `${meet.count} meetings`);
+  check('meetings are newest first',
+    meet.meetings[0].date > meet.meetings[meet.count - 1].date);
+
+  const dive = await (await fetch(
+    `${BASE}/api/preview?template=match-deep-dive&a=Southampton&b=Leicester%20City&meeting=9`)).json();
+  check('one match picks the requested meeting',
+    dive.match.label === '0-9' && draftSeason(dive) === '2019-20',
+    `${dive.match.scoreline} ${dive.match.season}`);
+  check('one match knows how rare the score is',
+    dive.rarity.sameScore === 1 && dive.rarity.of === 20553,
+    `${dive.rarity.sameScore} of ${dive.rarity.of}`);
+  check('one match reports both clubs seasons',
+    dive.homeSeason.pos === 11 && dive.awaySeason.pos === 5,
+    `${dive.homeSeason && dive.homeSeason.pos} / ${dive.awaySeason && dive.awaySeason.pos}`);
+  // The 0-9 was Southampton 0-9 Leicester; the return was Leicester 1-2
+  // Southampton, so Leicester won 9-1 on aggregate. `score` is always written
+  // from the ORIGINAL home side's perspective (Southampton first), so the
+  // reverse reads 2-1 — the flip is the point, not a bug.
+  check('one match finds the reverse fixture from the same perspective',
+    !!dive.reverse && dive.reverse.score === '2-1'
+    && /^Southampton 2-1 Leicester City$/.test(dive.reverse.scoreline),
+    dive.reverse && dive.reverse.scoreline);
+  check('one match never ships the full meeting list',
+    dive.meetings === undefined, typeof dive.meetings);
+  check('one match duration is derived', dive.duration > 10 && dive.duration < 90,
+    `${dive.duration}s`);
+
+  const diveDefault = await (await fetch(
+    `${BASE}/api/preview?template=match-deep-dive&a=Southampton&b=Leicester%20City`)).json();
+  check('one match defaults to the most recent meeting',
+    diveDefault.pick === 0, `pick ${diveDefault.pick}`);
+
+  const diveFrame = await fetch(
+    `${BASE}/api/frame?template=match-deep-dive&a=Southampton&b=Leicester%20City&meeting=9&t=9`);
+  check('one match renders a frame', diveFrame.status === 200
+    && diveFrame.headers.get('content-type') === 'image/png');
 
   const up = await fetch(`${BASE}/api/upload/crest`, {
     method: 'POST', headers: { 'content-type': 'image/png' },

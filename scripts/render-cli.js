@@ -35,6 +35,7 @@ function resolve(input) {
     'club-journey': require('../templates/club-journey'),
     'alltime-race': require('../templates/alltime-race'),
     'record-breakers': require('../templates/record-breakers'),
+    'match-deep-dive': require('../templates/match-deep-dive'),
   };
   const templateId = arg('--template', 'h2h-counter');
   const template = TEMPLATES[templateId];
@@ -56,8 +57,10 @@ function resolve(input) {
   }
 
   // none -> the whole league; one club -> the journey; two -> head-to-head
+  const meetingIdx = parseInt(arg('--meeting', '0'), 10) || 0;
   const h = none ? (template.META.dataset === 'records' ? stats.records() : stats.allTimeTable('pl'))
     : single ? stats.clubJourney(a)
+    : template.META.dataset === 'meeting' ? stats.matchDeepDive(a, b, meetingIdx)
     : stats.headToHead(a, b);
   if (!h) {
     console.error(single

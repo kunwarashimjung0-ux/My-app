@@ -284,6 +284,45 @@ async function waitFor(fn, label, timeout = 15000) {
   check('record breakers frame endpoint renders', recFrame.status === 200
     && recFrame.headers.get('content-type') === 'image/png');
 
+  // ------------------------------------------------------------- one match
+  const diveBtn = doc.querySelector('#typeSeg button[data-template="match-deep-dive"]');
+  check('a one-match video type is offered', !!diveBtn);
+  diveBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(80);
+
+  check('a one-match video still needs both clubs',
+    $('matchupCard').style.display !== 'none'
+    && !doc.querySelector('.pickers').classList.contains('one'));
+
+  await typeInto($('teamA'), 'Southampton');
+  const sOpt = Array.from($('resA').querySelectorAll('.opt')).find((o) => o.dataset.name === 'Southampton');
+  if (sOpt) sOpt.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await typeInto($('teamB'), 'Leicester');
+  const lOpt2 = Array.from($('resB').querySelectorAll('.opt')).find((o) => o.dataset.name === 'Leicester City');
+  if (lOpt2) lOpt2.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(1100);
+
+  check('the meeting picker appears', $('meetingBox').style.display !== 'none');
+  check('the meeting picker lists every game',
+    $('meetingPick').options.length === 34, `${$('meetingPick').options.length} options`);
+  check('one match previews', $('summary').classList.contains('show'), $('warn').textContent);
+
+  // choose the 0-9 and confirm the preview follows it
+  const nineOpt = Array.from($('meetingPick').options).find((o) => /0-9/.test(o.textContent));
+  check('the 0-9 is offered in the picker', !!nineOpt,
+    nineOpt && nineOpt.textContent);
+  if (nineOpt) {
+    $('meetingPick').value = nineOpt.value;
+    $('meetingPick').dispatchEvent(new window.Event('change', { bubbles: true }));
+    await sleep(1100);
+  }
+  check('choosing a meeting updates the preview', $('summary').classList.contains('show'));
+
+  const diveFrame = await fetch(
+    `${BASE}/api/frame?template=match-deep-dive&a=Southampton&b=Leicester%20City&meeting=9&t=6`);
+  check('one match frame endpoint renders', diveFrame.status === 200
+    && diveFrame.headers.get('content-type') === 'image/png');
+
   // back to head-to-head: the second picker must come back
   doc.querySelector('#typeSeg button[data-template="h2h-counter"]')
     .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
