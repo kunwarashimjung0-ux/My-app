@@ -23,6 +23,7 @@ const TEMPLATES = {
   'h2h-counter': require('./templates/h2h-counter'),
   'club-journey': require('./templates/club-journey'),
   'alltime-race': require('./templates/alltime-race'),
+  'record-breakers': require('./templates/record-breakers'),
 };
 
 /**
@@ -36,7 +37,10 @@ const inputOf = (tpl) => (tpl.META && tpl.META.input) || 'pair';
 /** Build the stats bundle a template wants, or null if there is no data. */
 function bundleFor(tpl, a, b) {
   const kind = inputOf(tpl);
-  if (kind === 'none') return stats.allTimeTable('pl');
+  if (kind === 'none') {
+    // league-wide templates pick their own dataset
+    return tpl.META.dataset === 'records' ? stats.records() : stats.allTimeTable('pl');
+  }
   if (kind === 'single') return stats.clubJourney(a);
   return stats.headToHead(a, b);
 }
@@ -129,6 +133,17 @@ function preview(req, res) {
     });
   }
   if (kind === 'none') {
+    // Two league-wide datasets so far: the all-time table and the record book.
+    if (tpl.META.dataset === 'records') {
+      // the match list is huge; the preview only needs the headline extremes
+      const { byTotal, byMargin, ...rest } = full;
+      return res.json({
+        template,
+        input: 'none',
+        ...rest,
+        duration: tpl.duration(full, {}),
+      });
+    }
     const { frames, final, ...rest } = full;
     return res.json({
       template,

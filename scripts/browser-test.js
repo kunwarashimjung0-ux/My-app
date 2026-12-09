@@ -265,6 +265,25 @@ async function waitFor(fn, label, timeout = 15000) {
   check('the league-wide frame endpoint renders', raceFrame.status === 200
     && raceFrame.headers.get('content-type') === 'image/png');
 
+  // -------------------------------------------------------- record breakers
+  const recBtn = doc.querySelector('#typeSeg button[data-template="record-breakers"]');
+  check('a fourth video type is offered', !!recBtn);
+  recBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(900);
+
+  check('record breakers hides the club pickers', $('matchupCard').style.display === 'none');
+  check('record breakers previews without any club', $('summary').classList.contains('show'),
+    $('warn').textContent);
+  check('record breakers shows the goal total',
+    $('sA').textContent === '53,997', $('sA').textContent);
+  check('record breakers names the wildest game',
+    /7-4 highest scoring/.test($('facts').textContent), $('facts').textContent);
+  check('record breakers enables rendering', $('go').disabled === false);
+
+  const recFrame = await fetch(`${BASE}/api/frame?template=record-breakers&t=4`);
+  check('record breakers frame endpoint renders', recFrame.status === 200
+    && recFrame.headers.get('content-type') === 'image/png');
+
   // back to head-to-head: the second picker must come back
   doc.querySelector('#typeSeg button[data-template="h2h-counter"]')
     .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));

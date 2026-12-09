@@ -95,6 +95,28 @@ const check = (n, c, d = '') => {
   check('all-time race renders a frame', raceFrame.status === 200
     && raceFrame.headers.get('content-type') === 'image/png');
 
+  /* ---- record breakers: the other league-wide template ---- */
+  const rec = await (await fetch(`${BASE}/api/preview?template=record-breakers`)).json();
+  check('record breakers is league-wide', rec.input === 'none');
+  check('record breakers counts every match and goal',
+    rec.matchCount === 20553 && rec.goals === 53997,
+    `${rec.matchCount}/${rec.goals}`);
+  check('record breakers finds the three 9-0s', rec.nines.length === 3,
+    `${rec.nines.length} nines`);
+  check('record breakers has no duplication in the biggest wins',
+    new Set(rec.biggestWins.map((r) => r.winner)).size === rec.biggestWins.length);
+  check('record breakers finds the wildest game',
+    rec.highestScoring[0].label === '7-4' && rec.highestScoring[0].home === 'Portsmouth',
+    rec.highestScoring[0].scoreline);
+  check('record breakers never ships the full match list in a preview',
+    rec.byTotal === undefined && rec.byMargin === undefined);
+  check('record breakers duration is derived', rec.duration > 10 && rec.duration < 90,
+    `${rec.duration}s`);
+
+  const recFrame = await fetch(`${BASE}/api/frame?template=record-breakers&t=7`);
+  check('record breakers renders a frame', recFrame.status === 200
+    && recFrame.headers.get('content-type') === 'image/png');
+
   const up = await fetch(`${BASE}/api/upload/crest`, {
     method: 'POST', headers: { 'content-type': 'image/png' },
     body: require('fs').readFileSync(require('path').join(__dirname, '..', 'analysis', 'testdata', 'crest.png')),

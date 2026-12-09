@@ -103,7 +103,8 @@
 
   /* ---------- video type ---------- */
   .types{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-  .types button[data-template="alltime-race"]{grid-column:1 / -1}
+  .types button[data-template="alltime-race"],
+  .types button[data-template="record-breakers"]{grid-column:1 / -1}
   .types button{
     display:block;text-align:left;padding:14px 16px;border-radius:12px;cursor:pointer;
     background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09);
@@ -235,6 +236,9 @@
           </button>
           <button data-template="alltime-race">
             <b>All-time race</b><span>Every club, 25 seasons</span>
+          </button>
+          <button data-template="record-breakers">
+            <b>Record breakers</b><span>Biggest thrashings, wildest games</span>
           </button>
         </div>
       </div>
@@ -729,12 +733,15 @@ function update() {
 function updateLeagueWide() {
   $('go').disabled = state.job === 'running';
   $('summary').classList.toggle('one', true);
-  fetch('/api/preview?template=alltime-race')
+  const recordsType = state.template === 'record-breakers';
+  fetch(`/api/preview?template=${state.template}`)
     .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
     .then(({ ok, d }) => {
       if (!ok) { $('summary').classList.remove('show'); showWarn('Could not load the table.'); return; }
       $('warn').classList.remove('show');
       $('summary').classList.add('show');
+
+      if (recordsType) return renderRecordsSummary(d);
 
       const top = d.top || [];
       $('sA').textContent = top[0] ? top[0].pts : '–';
@@ -764,6 +771,31 @@ function updateLeagueWide() {
       loadFrame();
     })
     .catch(() => showWarn('Could not load the table.'));
+}
+
+/** The record book has no clubs to pick — it previews its own extremes. */
+function renderRecordsSummary(d) {
+  const worst = (d.biggestWins && d.biggestWins[0]) || null;
+  const wild = (d.highestScoring && d.highestScoring[0]) || null;
+
+  $('sA').textContent = d.goals.toLocaleString();
+  $('sD').textContent = d.matchCount.toLocaleString();
+  $('sB').textContent = d.goalsPerGame.toFixed(2);
+  $('nA').textContent = 'goals';
+  $('nB').textContent = 'per game';
+  $('capA').textContent = '';
+
+  $('barA').style.cssText = 'width:100%;background:#00e5ff';
+  $('barD').style.cssText = 'width:100%;background:#8b7bff';
+  $('barB').style.cssText = 'width:100%;background:#ff2bd9';
+
+  const facts = [
+    worst ? `${worst.label} biggest win` : null,
+    wild ? `${wild.label} highest scoring` : null,
+    `${d.nines.length} nine-goal wins`,
+    `~${d.duration}s video`,
+  ].filter(Boolean);
+  $('facts').innerHTML = facts.map((f) => `<span class="fact">${f}</span>`).join('');
 }
 
 /** Summary panel for a single-club video: the career at a glance. */
@@ -851,7 +883,7 @@ document.querySelectorAll('#typeSeg button').forEach((b) => {
     b.classList.add('on');
     state.template = b.dataset.template;
     state.single = state.template === 'club-journey';
-    state.none = state.template === 'alltime-race';
+    state.none = state.template === 'alltime-race' || state.template === 'record-breakers';
     applyTemplateLayout();
     state.t = 0;
     $('done').classList.remove('show');

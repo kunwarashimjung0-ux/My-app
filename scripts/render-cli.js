@@ -34,6 +34,7 @@ function resolve(input) {
     'h2h-counter': require('../templates/h2h-counter'),
     'club-journey': require('../templates/club-journey'),
     'alltime-race': require('../templates/alltime-race'),
+    'record-breakers': require('../templates/record-breakers'),
   };
   const templateId = arg('--template', 'h2h-counter');
   const template = TEMPLATES[templateId];
@@ -55,7 +56,7 @@ function resolve(input) {
   }
 
   // none -> the whole league; one club -> the journey; two -> head-to-head
-  const h = none ? stats.allTimeTable('pl')
+  const h = none ? (template.META.dataset === 'records' ? stats.records() : stats.allTimeTable('pl'))
     : single ? stats.clubJourney(a)
     : stats.headToHead(a, b);
   if (!h) {
