@@ -5,3 +5,4 @@ analysis/crops/
 analysis/ends/
 analysis/thumbs/
 *.mp4
+node_modules/
