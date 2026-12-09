@@ -34,7 +34,7 @@ const G = {
   barGap: 12,
   labelW: 240,          // club short name column
   barX: 420,
-  barMaxW: 400,
+  barMaxW: 356,
   ptsX: 1004,
   footY: 1648,
 };
@@ -282,17 +282,18 @@ function draw(ctx, t, race, opts = {}) {
 
     // titles as small stars on the leader's bar
     if (row.titles > 0) {
-      ctx.fillStyle = 'rgba(255,212,71,0.95)';
-      const startX = G.barX + w + 10;
-      // never let the title stars run into the points column: measure the
-      // digits themselves rather than guessing at a fixed column width
+      // one trophy per title, capped by the room actually left before the digits
+      const startX = G.barX + w + 12;
       ctx.font = `800 27px ${T.FONT.black}`;
       const ptsW = ctx.measureText(String(Math.round(row.pts))).width;
-      const room = Math.max(0, G.ptsX - ptsW - 10 - startX);
-      const count = Math.min(row.titles, Math.floor(room / 15) + 1, 8);
+      const TROPHY_H = 26;
+      const TROPHY_GAP = TROPHY_H * 0.92;
+      const room = Math.max(0, G.ptsX - ptsW - 14 - startX);
+      const count = Math.min(row.titles, Math.floor(room / TROPHY_GAP) + 1, 8);
       for (let k = 0; k < count; k++) {
-        starPath(ctx, startX + k * 15, y + G.barH / 2, 5.2);
-        ctx.fill();
+        D.trophy(ctx, startX + k * TROPHY_GAP + TROPHY_H * 0.31, y + G.barH / 2, TROPHY_H, {
+          fill: '#ffd447', line: 'rgba(28,18,2,0.6)',
+        });
       }
     }
 
@@ -333,18 +334,6 @@ function draw(ctx, t, race, opts = {}) {
     ctx.fillStyle = 'rgba(255,255,255,0.24)';
     ctx.fillText(`${(opts.credits && opts.credits.watermark) || 'BALLS OF NEON'} · openfootball · public domain`, T.W / 2, G.footY);
   });
-}
-
-function starPath(ctx, x, y, r) {
-  ctx.beginPath();
-  for (let k = 0; k < 10; k++) {
-    const rad = k % 2 ? r * 0.44 : r;
-    const a = -Math.PI / 2 + (k * Math.PI) / 5;
-    const px = x + Math.cos(a) * rad;
-    const py = y + Math.sin(a) * rad;
-    if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-  }
-  ctx.closePath();
 }
 
 module.exports = { META, duration, timing, draw, background, snapshot };

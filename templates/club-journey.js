@@ -102,7 +102,7 @@ function yOf(pos) {
 }
 
 const OUTCOME = {
-  champions: { colour: '#ffd447', label: 'TITLE', glyph: 'star' },
+  champions: { colour: '#ffd447', label: 'TITLE', glyph: 'trophy' },
   promoted: { colour: '#48f0a0', label: 'PROMOTED', glyph: 'up' },
   relegated: { colour: '#ff3b5c', label: 'RELEGATED', glyph: 'down' },
 };
@@ -110,15 +110,9 @@ const OUTCOME = {
 /** Montserrat ships no geometric glyphs, so the markers are drawn. */
 function glyphPath(ctx, kind, x, y, r) {
   ctx.beginPath();
-  if (kind === 'star') {
-    for (let k = 0; k < 10; k++) {
-      const rad = k % 2 ? r * 0.44 : r;
-      const a = -Math.PI / 2 + (k * Math.PI) / 5;
-      const px = x + Math.cos(a) * rad;
-      const py = y + Math.sin(a) * rad;
-      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    }
-    ctx.closePath();
+  if (kind === 'trophy') {
+    // handled separately by D.trophy, which draws its own path
+    return;
   } else if (kind === 'up') {
     ctx.moveTo(x, y - r); ctx.lineTo(x + r * 0.86, y + r * 0.6); ctx.lineTo(x - r * 0.86, y + r * 0.6);
     ctx.closePath();
@@ -263,9 +257,14 @@ function drawChart(ctx, t, j, tm, A) {
       ctx.font = `800 20px ${T.FONT.xbold}`;
       ctx.fillStyle = o.colour;
       const above = y > G.chartTop + 60;
-      glyphPath(ctx, o.glyph, x, above ? y - 36 : y + 38, 13);
-      ctx.fillStyle = o.colour;
-      ctx.fill();
+      const gy = above ? y - 40 : y + 42;
+      if (o.glyph === 'trophy') {
+        D.trophy(ctx, x, gy, 32, { fill: '#ffd447', line: 'rgba(28,18,2,0.62)' });
+      } else {
+        glyphPath(ctx, o.glyph, x, gy, 13);
+        ctx.fillStyle = o.colour;
+        ctx.fill();
+      }
     });
   }
 
