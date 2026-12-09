@@ -25,6 +25,7 @@ const TEMPLATES = {
   'alltime-race': require('./templates/alltime-race'),
   'record-breakers': require('./templates/record-breakers'),
   'match-deep-dive': require('./templates/match-deep-dive'),
+  'season-recap': require('./templates/season-recap'),
 };
 
 /**
@@ -40,6 +41,13 @@ function bundleFor(tpl, a, b, third) {
   const kind = inputOf(tpl);
   if (kind === 'none') {
     // league-wide templates pick their own dataset
+    if (tpl.META.dataset === 'season') {
+      const season = stats.seasonList('pl').find((x) => x.season === third)
+        || stats.seasonList('pl')[0];
+      const recap = stats.seasonRecap(season.season, 'pl');
+      if (recap) recap.movers = stats.seasonMovers(season.season, 'pl');
+      return recap;
+    }
     return tpl.META.dataset === 'records' ? stats.records() : stats.allTimeTable('pl');
   }
   if (kind === 'single') return stats.clubJourney(a);
@@ -128,7 +136,7 @@ function preview(req, res) {
   if (pair && !b) return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
   if (pair && a === b) return res.status(400).json({ error: 'pick two different clubs' });
 
-  const full = bundleFor(tpl, a, b, req.query.meeting);
+  const full = bundleFor(tpl, a, b, req.query.season || req.query.meeting);
   if (!full) {
     return res.status(404).json({
       error: 'no_meetings',
@@ -137,6 +145,16 @@ function preview(req, res) {
   }
   if (kind === 'none') {
     // Two league-wide datasets so far: the all-time table and the record book.
+    if (tpl.META.dataset === 'season') {
+      const { table, top4, bottom3, ...rest } = full;
+      return res.json({
+        template,
+        input: 'none',
+        ...rest,
+        seasonCount: stats.seasonList('pl').length,
+        duration: tpl.duration(full, {}),
+      });
+    }
     if (tpl.META.dataset === 'records') {
       // the match list is huge; the preview only needs the headline extremes
       const { byTotal, byMargin, ...rest } = full;
@@ -214,6 +232,11 @@ app.get('/api/meetings', (req, res) => {
   });
 });
 
+/** Seasons available for the recap picker. */
+app.get('/api/seasons', (req, res) => {
+  res.json({ seasons: stats.seasonList(String(req.query.comp || 'pl')) });
+});
+
 /** A single frame as PNG — powers the scrubber preview. */
 app.get('/api/frame', async (req, res) => {
   try {
@@ -229,7 +252,7 @@ app.get('/api/frame', async (req, res) => {
     const rb = pair ? resolveTeam(b) : null;
     if (kind !== 'none' && !ra) return res.status(400).json({ error: 'unknown_team' });
     if (pair && !rb) return res.status(400).json({ error: 'unknown_team' });
-    const h = bundleFor(tpl, ra, rb, req.query.meeting);
+    const h = bundleFor(tpl, ra, rb, req.query.season || req.query.meeting);
     if (!h) return res.status(404).json({ error: 'no_meetings' });
     const dur = tpl.duration(h, { features: pair ? players : [] });
     const tt = Math.max(0, Math.min(parseFloat(t) || 0, dur - 0.05));
@@ -296,7 +319,7 @@ app.post('/api/render', (req, res) => {
     return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
   }
 
-  const h = bundleFor(tpl, ra, rb, req.body && req.body.meeting);
+  const h = bundleFor(tpl, ra, rb, (req.body && (req.body.season || req.body.meeting)));
   if (!h) return res.status(404).json({ error: 'no_meetings' });
 
   const id = crypto.randomBytes(8).toString('hex');
@@ -342,7 +365,7 @@ app.post('/api/render-sync', async (req, res) => {
     const rb = pair ? resolveTeam(b) : null;
     if (kind !== 'none' && !ra) return res.status(400).json({ error: 'bad request' });
     if (pair && !rb) return res.status(400).json({ error: 'bad request' });
-    const h = bundleFor(tpl, ra, rb, (req.body || {}).meeting);
+    const h = bundleFor(tpl, ra, rb, (req.body || {}).season || (req.body || {}).meeting);
     if (!h) return res.status(400).json({ error: 'bad request' });
     const r = await R.render({ template: tpl, stats: h, preset, bg, credits: { question } });
     res.json(r);

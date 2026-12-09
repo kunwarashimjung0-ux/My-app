@@ -36,6 +36,7 @@ function resolve(input) {
     'alltime-race': require('../templates/alltime-race'),
     'record-breakers': require('../templates/record-breakers'),
     'match-deep-dive': require('../templates/match-deep-dive'),
+    'season-recap': require('../templates/season-recap'),
   };
   const templateId = arg('--template', 'h2h-counter');
   const template = TEMPLATES[templateId];
@@ -58,7 +59,16 @@ function resolve(input) {
 
   // none -> the whole league; one club -> the journey; two -> head-to-head
   const meetingIdx = parseInt(arg('--meeting', '0'), 10) || 0;
-  const h = none ? (template.META.dataset === 'records' ? stats.records() : stats.allTimeTable('pl'))
+  const seasonArg = arg('--season', null);
+  const buildSeason = () => {
+    const list = stats.seasonList('pl');
+    const s0 = list.find((x) => x.season === seasonArg) || list[0];
+    const recap = stats.seasonRecap(s0.season, 'pl');
+    if (recap) recap.movers = stats.seasonMovers(s0.season, 'pl');
+    return recap;
+  };
+  const h = none ? (template.META.dataset === 'season' ? buildSeason()
+      : template.META.dataset === 'records' ? stats.records() : stats.allTimeTable('pl'))
     : single ? stats.clubJourney(a)
     : template.META.dataset === 'meeting' ? stats.matchDeepDive(a, b, meetingIdx)
     : stats.headToHead(a, b);

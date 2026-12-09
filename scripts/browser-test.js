@@ -323,6 +323,38 @@ async function waitFor(fn, label, timeout = 15000) {
   check('one match frame endpoint renders', diveFrame.status === 200
     && diveFrame.headers.get('content-type') === 'image/png');
 
+  // ---------------------------------------------------------- season recap
+  const recapBtn = doc.querySelector('#typeSeg button[data-template="season-recap"]');
+  check('a season recap type is offered', !!recapBtn);
+  recapBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(900);
+
+  check('season recap hides the club pickers', $('matchupCard').style.display === 'none');
+  check('season recap shows its season picker', $('seasonCard').style.display !== 'none');
+  check('the season picker lists every season',
+    $('seasonPick2').options.length === 25, `${$('seasonPick2').options.length} options`);
+  check('season recap previews', $('summary').classList.contains('show'), $('warn').textContent);
+  check('season recap shows the season goal count',
+    /^\d{4}$/.test($('sA').textContent) && Number($('sA').textContent) > 900,
+    $('sA').textContent);
+  check('season recap names the champions',
+    /champions:/.test($('facts').textContent), $('facts').textContent);
+
+  // pick 2015-16 and confirm the preview follows it
+  const opt1516 = Array.from($('seasonPick2').options).find((o) => o.value === '2015-16');
+  check('2015-16 is offered', !!opt1516);
+  if (opt1516) {
+    $('seasonPick2').value = '2015-16';
+    $('seasonPick2').dispatchEvent(new window.Event('change', { bubbles: true }));
+    await sleep(1100);
+  }
+  check('choosing a season updates the preview',
+    /Leicester City/.test($('facts').textContent), $('facts').textContent);
+
+  const recapFrame = await fetch(`${BASE}/api/frame?template=season-recap&season=2015-16&t=5`);
+  check('season recap frame endpoint renders', recapFrame.status === 200
+    && recapFrame.headers.get('content-type') === 'image/png');
+
   // back to head-to-head: the second picker must come back
   doc.querySelector('#typeSeg button[data-template="h2h-counter"]')
     .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
@@ -330,6 +362,7 @@ async function waitFor(fn, label, timeout = 15000) {
   check('switching back restores the two-club layout',
     !doc.querySelector('.pickers').classList.contains('one'));
   check('switching back restores the club pickers', $('matchupCard').style.display !== 'none');
+  check('switching back hides the season picker', $('seasonCard').style.display === 'none');
 
   // ---------------------------------------------------------------- teardown
   dom.window.close();

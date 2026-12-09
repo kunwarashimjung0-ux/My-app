@@ -160,6 +160,42 @@ function draftSeason(d) { return d.match.season; }
   check('one match renders a frame', diveFrame.status === 200
     && diveFrame.headers.get('content-type') === 'image/png');
 
+  /* ---- season recap: any of the 25 seasons ---- */
+  const seasons = await (await fetch(`${BASE}/api/seasons`)).json();
+  check('seasons lists every complete season', seasons.seasons.length === 25,
+    `${seasons.seasons.length} seasons`);
+  check('seasons are newest first', seasons.seasons[0].season === '2025-26',
+    seasons.seasons[0].season);
+
+  const recap = await (await fetch(
+    `${BASE}/api/preview?template=season-recap&season=2015-16`)).json();
+  check('season recap finds the champions',
+    recap.champion.team === 'Leicester City' && recap.champion.pts === 81,
+    `${recap.champion.team} ${recap.champion.pts}`);
+  check('season recap counts the goals', recap.goals === 1026 && recap.matchCount === 380,
+    `${recap.goals} in ${recap.matchCount}`);
+  check('season recap names the biggest rise and fall',
+    recap.movers.up.team === 'Leicester City' && recap.movers.up.from === 14
+    && recap.movers.down.team === 'Chelsea',
+    `${recap.movers.up.team} ${recap.movers.up.from}->${recap.movers.up.to}`);
+
+  // the extremes must describe the fixture as it was played, home side first
+  check('season recap describes the biggest win home-first',
+    recap.biggestWin.home === 'Aston Villa' && recap.biggestWin.away === 'Liverpool'
+    && recap.biggestWin.label === '0-6',
+    `${recap.biggestWin.home} ${recap.biggestWin.label} ${recap.biggestWin.away}`);
+
+  check('season recap never ships the whole table',
+    recap.table === undefined, typeof recap.table);
+
+  const recapDefault = await (await fetch(`${BASE}/api/preview?template=season-recap`)).json();
+  check('season recap defaults to the latest season', recapDefault.season === '2025-26',
+    recapDefault.season);
+
+  const recapFrame = await fetch(`${BASE}/api/frame?template=season-recap&season=2003-04&t=7`);
+  check('season recap renders a frame', recapFrame.status === 200
+    && recapFrame.headers.get('content-type') === 'image/png');
+
   const up = await fetch(`${BASE}/api/upload/crest`, {
     method: 'POST', headers: { 'content-type': 'image/png' },
     body: require('fs').readFileSync(require('path').join(__dirname, '..', 'analysis', 'testdata', 'crest.png')),

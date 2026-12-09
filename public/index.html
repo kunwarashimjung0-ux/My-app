@@ -104,7 +104,8 @@
   /* ---------- video type ---------- */
   .types{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .types button[data-template="alltime-race"],
-  .types button[data-template="record-breakers"]{grid-column:1 / -1}
+  .types button[data-template="record-breakers"],
+  .types button[data-template="season-recap"]{grid-column:1 / -1}
   .types button{
     display:block;text-align:left;padding:14px 16px;border-radius:12px;cursor:pointer;
     background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09);
@@ -250,7 +251,15 @@
           <button data-template="match-deep-dive">
             <b>One match</b><span>Any meeting, in full context</span>
           </button>
+          <button data-template="season-recap">
+            <b>Season recap</b><span>One whole season, in four beats</span>
+          </button>
         </div>
+      </div>
+
+      <div class="card" id="seasonCard" style="display:none">
+        <div class="label">Season</div>
+        <select id="seasonPick2"></select>
       </div>
 
       <div class="card" id="matchupCard">
@@ -445,6 +454,7 @@ if (typeof window.fetch !== 'function') {
 const $ = (id) => document.getElementById(id);
 const state = {
   template: 'h2h-counter', single: false, none: false, meeting: false, meetingIdx: 0, meetings: [],
+  season: null, seasons: [],
   a: null, b: null, dur: 0, t: 0,
   bg: 'midnight', preset: 'standard', audio: 'lofi', question: 'DID YOU GUESS IT?',
   teams: [], foc: null, idx: 0, job: null, poll: null, hasResult: false,
@@ -780,7 +790,10 @@ function updateLeagueWide() {
   $('go').disabled = state.job === 'running';
   $('summary').classList.toggle('one', true);
   const recordsType = state.template === 'record-breakers';
-  fetch(`/api/preview?template=${state.template}`)
+  const seasonType = state.template === 'season-recap';
+  if (seasonType) loadSeasons();
+  const seasonArg = seasonType && state.season ? `&season=${encodeURIComponent(state.season)}` : '';
+  fetch(`/api/preview?template=${state.template}${seasonArg}`)
     .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
     .then(({ ok, d }) => {
       if (!ok) { $('summary').classList.remove('show'); showWarn('Could not load the table.'); return; }
@@ -788,6 +801,7 @@ function updateLeagueWide() {
       $('summary').classList.add('show');
 
       if (recordsType) return renderRecordsSummary(d);
+      if (seasonType) return renderSeasonSummary(d);
 
       const top = d.top || [];
       $('sA').textContent = top[0] ? top[0].pts : '–';
@@ -817,6 +831,52 @@ function updateLeagueWide() {
       loadFrame();
     })
     .catch(() => showWarn('Could not load the table.'));
+}
+
+/** Load the available seasons once, for the recap picker. */
+let seasonsLoaded = false;
+function loadSeasons() {
+  if (seasonsLoaded) return;
+  seasonsLoaded = true;
+  fetch('/api/seasons')
+    .then((r) => r.json())
+    .then((d) => {
+      state.seasons = d.seasons || [];
+      if (!state.season && state.seasons.length) state.season = state.seasons[0].season;
+      const box = $('seasonCard');
+      const sel = $('seasonPick2');
+      if (!box || !sel) return;
+      box.style.display = state.seasons.length ? '' : 'none';
+      sel.innerHTML = state.seasons.map((s0) =>
+        `<option value="${s0.season}"${s0.season === state.season ? ' selected' : ''}>${s0.season} (${s0.matches} matches)</option>`).join('');
+    })
+    .catch(() => { seasonsLoaded = false; });
+}
+
+/** A whole season, summarised. */
+function renderSeasonSummary(d) {
+  $('sA').textContent = d.goals;
+  $('sD').textContent = d.matchCount;
+  $('sB').textContent = d.goalsPerGame.toFixed(2);
+  $('nA').textContent = 'goals';
+  $('nB').textContent = 'per game';
+  $('capA').textContent = '';
+
+  const max = Math.max(d.goals, 1);
+  $('barA').style.cssText = 'width:100%;background:#00e5ff';
+  $('barD').style.cssText = 'width:100%;background:#8b7bff';
+  $('barB').style.cssText = 'width:100%;background:#ff2bd9';
+
+  const up = d.movers && d.movers.up;
+  const down = d.movers && d.movers.down;
+  const facts = [
+    `champions: ${d.champion.team} (${d.champion.pts} pts)`,
+    up ? `${up.team} ${up.from}→${up.to}` : null,
+    down ? `${down.team} ${down.from}→${down.to}` : null,
+    d.biggestWin ? `${d.biggestWin.label} biggest win` : null,
+    `~${d.duration}s video`,
+  ].filter(Boolean);
+  $('facts').innerHTML = facts.map((f) => `<span class="fact">${f}</span>`).join('');
 }
 
 /** The record book has no clubs to pick — it previews its own extremes. */
@@ -929,7 +989,8 @@ document.querySelectorAll('#typeSeg button').forEach((b) => {
     b.classList.add('on');
     state.template = b.dataset.template;
     state.single = state.template === 'club-journey';
-    state.none = state.template === 'alltime-race' || state.template === 'record-breakers';
+    state.none = state.template === 'alltime-race' || state.template === 'record-breakers'
+      || state.template === 'season-recap';
     state.meeting = state.template === 'match-deep-dive';
     state.meetingIdx = 0;
     state.meetings = [];
@@ -951,6 +1012,19 @@ function applyTemplateLayout() {
 
   const card = $('matchupCard');
   if (card) card.style.display = state.none ? 'none' : '';
+  const seasonCard = $('seasonCard');
+  if (seasonCard) seasonCard.style.display = state.template === 'season-recap' ? '' : 'none';
+}
+
+const seasonPick = $('seasonPick2');
+if (seasonPick) {
+  seasonPick.onchange = (e) => {
+    state.season = e.target.value;
+    state.t = 0;
+    $('done').classList.remove('show');
+    $('vid').style.display = 'none';
+    update();
+  };
 }
 
 const meetingPick = $('meetingPick');
@@ -1011,6 +1085,7 @@ $('go').onclick = async () => {
         b: (state.single || state.none) ? null : state.b.name,
         template: state.template,
         meeting: state.meeting ? state.meetingIdx : undefined,
+        season: state.template === 'season-recap' ? state.season : undefined,
         preset: state.preset, bg: state.bg, audio: state.audio,
         question: state.question, assets: assetMap(), players: playerList(),
       }),
