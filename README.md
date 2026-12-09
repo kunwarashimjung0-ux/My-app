@@ -172,6 +172,24 @@ real crest in a video, upload it: the app only ever uses images *you* provide.
 
 ---
 
+## Running it with no computer at all
+
+The fastest path for a phone is **not** to run the app on the phone — it is to
+let GitHub run it. `.github/workflows/render.yml` renders the video on GitHub's
+machines and hands you the mp4:
+
+1. Merge this branch into `main` (workflow buttons only appear on the default
+   branch), then open the repo → **Actions → Render video → Run workflow**.
+2. Type the two clubs, pick quality, tap **Run workflow**. About a minute later
+   the run's **Artifacts** section has your mp4.
+
+Verified on a real GitHub runner: green in **44 s**, 1,045,908-byte mp4. Free
+and unmetered on a public repo. Also available: `Dockerfile` for Render/Railway/
+Fly/VPS hosting, so you get a normal web link on your phone.
+
+Full comparison of the five options, with costs and caveats:
+**[docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)**.
+
 ## Running it on an Android phone
 
 The whole app — renderer included — runs on Android in Termux. `@napi-rs/canvas` ships a
