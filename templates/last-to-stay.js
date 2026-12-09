@@ -348,8 +348,14 @@ function crestKey(team) {
  */
 function crestFor(team, assets, elim) {
   const a = assets || {};
+  // A crest bound to a club by name is authoritative; the generic A/B slots are
+  // only a fallback for callers that never say which club an upload is for.
+  // Without this order, a crest uploaded FOR Arsenal would also be drawn on the
+  // winner's badge just because it arrived in slot A.
+  const named = Object.keys(a).some((k) => /^crest_/.test(k));
   const byName = a[crestKey(team)];
   if (byName) return byName;
+  if (named) return null;
   if (elim && elim.winner && team === elim.winner.team && a.crestA) return a.crestA;
   if (elim && elim.runnerUp && team === elim.runnerUp.team && a.crestB) return a.crestB;
   return null;

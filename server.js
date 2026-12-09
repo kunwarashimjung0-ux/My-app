@@ -289,6 +289,15 @@ app.post('/api/upload/crest', rawImage, async (req, res) => {
   try {
     if (!req.body || !req.body.length) return res.status(400).json({ error: 'empty_body', message: 'No file received.' });
     const out = await images.saveCrest(req.body, req.get('x-filename') || 'crest');
+    // A crest belongs to a CLUB, not to a slot. The browser says which club the
+    // logo is for (x-club); without that a 46-club video has no way to know
+    // which badge the upload belongs to.
+    const asked = (req.get('x-club') || '').trim();
+    if (asked) {
+      const name = resolveTeam(asked);
+      if (name) out.club = name;
+      else out.clubWarning = `No club called "${asked}" in the data — the crest is kept but belongs to no club.`;
+    }
     res.json(out);
   } catch (e) {
     res.status(e.code === 413 ? 413 : 400).json({ error: 'upload_failed', message: e.message });

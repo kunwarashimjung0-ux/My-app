@@ -259,6 +259,45 @@ function draftSeason(d) { return d.match.season; }
   check('every other club keeps the drawn ball',
     tplLts.crestFor('Luton Town', fake, elimData) === null);
 
+  // an uploaded crest that names its club must reach that club's badge, even in
+  // a 46-club video — the generic A/B slots cannot express this
+  const { createCanvas: cc2 } = require('@napi-rs/canvas');
+  const tall = cc2(80, 140);                       // a crest taller than wide
+  const tx = tall.getContext('2d');
+  tx.fillStyle = '#c8102e'; tx.fillRect(0, 0, 80, 140);
+  const tallBuffer = tall.toBuffer('image/png');
+  const clubUp = await fetch(`${BASE}/api/upload/crest`, {
+    method: 'POST',
+    headers: { 'content-type': 'image/png', 'x-filename': 'tall.png', 'x-club': 'Arsenal' },
+    body: tallBuffer,
+  });
+  const clubUpJ = await clubUp.json();
+  check('an upload can name its club', clubUpJ.club === 'Arsenal', JSON.stringify(clubUpJ).slice(0, 90));
+
+  const noClub = await fetch(`${BASE}/api/upload/crest`, {
+    method: 'POST',
+    headers: { 'content-type': 'image/png', 'x-filename': 'x.png', 'x-club': 'Not A Real Club' },
+    body: tallBuffer,
+  });
+  const noClubJ = await noClub.json();
+  check('an unknown club is reported, not silently dropped',
+    !noClubJ.club && !!noClubJ.clubWarning, JSON.stringify(noClubJ).slice(0, 90));
+
+  // a tall crest must keep its full height: cropping the square middle is what
+  // was slicing the bottom off a shield
+  const { loadImage: li, createCanvas: c3 } = require('@napi-rs/canvas');
+  const tallFile = require('path').join(
+    __dirname, '..', 'media', 'uploads', require('path').basename(clubUpJ.url),
+  );
+  const tallImg = await li(tallFile);
+  const probe = c3(320, 320);
+  const pc = probe.getContext('2d');
+  pc.drawImage(tallImg, 0, 0);
+  const bottom = pc.getImageData(160, 300, 1, 1).data;
+  const top = pc.getImageData(160, 20, 1, 1).data;
+  check('a tall crest keeps its top and its bottom (fit, not crop)',
+    bottom[3] > 0 && top[3] > 0, `topA=${top[3]} bottomA=${bottom[3]}`);
+
   // the ball badge must not throw at the sizes the ring actually uses
   check('a badge renders across the whole size range',
     [26, 38, 54, 96, 120].every((r) => {

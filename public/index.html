@@ -475,29 +475,51 @@ const state = {
   bg: 'midnight', preset: 'standard', audio: 'lofi', question: 'DID YOU GUESS IT?',
   teams: [], foc: null, idx: 0, job: null, poll: null, hasResult: false,
   // uploads
-  crestA: null, crestB: null,
+  crestA: null, crestB: null, preview: null,
   playerA: null, playerB: null,
 };
 
 /** Upload a file to an endpoint with progress-free simplicity. */
-async function upload(endpoint, file) {
+async function upload(endpoint, file, clubName) {
   if (!file) return null;
   if (file.size > 12 * 1024 * 1024) throw new Error('That file is larger than 12 MB.');
-  const r = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'content-type': file.type || 'application/octet-stream', 'x-filename': file.name },
-    body: file,
-  });
+  const headers = { 'content-type': file.type || 'application/octet-stream', 'x-filename': file.name };
+  // tell the server which club this crest is for, so it can be drawn on that
+  // club's badge by name rather than guessed from the slot
+  if (clubName) headers['x-club'] = clubName;
+  const r = await fetch(endpoint, { method: 'POST', headers, body: file });
   const d = await r.json();
   if (!r.ok) throw new Error(d.message || 'Upload failed');
   return d;
 }
 
+/** Which club a crest slot stands for, so the upload can be bound to it. */
+function crestClubFor(side) {
+  const p = state.preview || {};
+  if (state.template === 'last-to-stay') {
+    const who = side === 'A' ? p.winner : p.runnerUp;
+    return who ? who.team : null;
+  }
+  // one-club videos: slot A is the club being celebrated
+  if (state.single) return side === 'A' && state.a ? state.a.name : null;
+  if (state.template === 'alltime-race') return side === 'A' && p.winner ? p.winner.team : null;
+  if (state.template === 'season-recap') return side === 'A' && p.champion ? p.champion.team : null;
+  // head to head and one match: the two chosen sides
+  if (side === 'A') return state.a ? state.a.name : null;
+  return state.b ? state.b.name : null;
+}
+
 /** The asset map the renderer needs. */
 function assetMap() {
   const a = {};
-  if (state.crestA) a.crestA = state.crestA.url;
-  if (state.crestB) a.crestB = state.crestB.url;
+  if (state.crestA) {
+    a.crestA = state.crestA.url;
+    if (state.crestA.club) a[`crest ${state.crestA.club}`] = state.crestA.url;
+  }
+  if (state.crestB) {
+    a.crestB = state.crestB.url;
+    if (state.crestB.club) a[`crest ${state.crestB.club}`] = state.crestB.url;
+  }
   if (state.playerA) {
     a.squadA = state.playerA.cutUrl || state.playerA.url;
     a.headA = state.playerA.headUrl;
@@ -544,7 +566,7 @@ function setupCrest(side) {
     const f = fileInput.files[0];
     if (!f) return;
     try {
-      const res = await upload('/api/upload/crest', f);
+      const res = await upload('/api/upload/crest', f, crestClubFor(side));
       if (side === 'A') state.crestA = res; else state.crestB = res;
       show(res);
       loadFrame();
@@ -563,7 +585,7 @@ function setupCrest(side) {
     const f = e.dataTransfer.files && e.dataTransfer.files[0];
     if (!f) return;
     try {
-      const res = await upload('/api/upload/crest', f);
+      const res = await upload('/api/upload/crest', f, crestClubFor(side));
       if (side === 'A') state.crestA = res; else state.crestB = res;
       show(res);
       loadFrame();
@@ -818,6 +840,8 @@ function updateLeagueWide() {
       $('warn').classList.remove('show');
       $('summary').classList.add('show');
 
+      // remember the payload: it is what tells an upload WHICH club it belongs to
+      state.preview = d;
       if (recordsType) return renderRecordsSummary(d);
       if (seasonType) return renderSeasonSummary(d);
       if (elimType) return renderEliminationSummary(d);

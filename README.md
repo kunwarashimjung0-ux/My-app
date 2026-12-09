@@ -82,10 +82,25 @@ Real crests and faces are what make the video look like a broadcast package rath
 generated board. Both are uploaded in the app, handled once at upload time, and cached as
 decoded images for the render.
 
-**Crests** (per club). PNG, JPG, WebP or SVG, up to 12 MB. Centre-cropped square,
-supersampled to 320×320, lightly sharpened, then drawn inside the club badge so both light
-and dark crests read against the neon background. Drop them on the two crest slots, or drag
-and drop onto the box.
+**Crests** (per club). PNG, JPG, WebP or SVG, up to 12 MB. The upload is handled so a
+downloaded logo behaves like a designed one:
+
+| Step | Why |
+|---|---|
+| flood-fill the plain background | logos off the web arrive on a white box; left alone it becomes a white blob inside the ring |
+| trim the empty margin | crest files are usually padded across a wide canvas, which would shrink the art to the middle third |
+| fit, don't crop | crests are taller than wide — a square centre-crop slices the bottom off a shield or the crown off a badge |
+| supersample to 320×320, light sharpen | keeps the edges crisp at ring size and on 4K |
+
+The result is drawn inside the club badge so both light and dark crests read against the
+neon background. Drop them on the two crest slots, or drag and drop onto the box. If the
+background fill isn't confident, the original is kept rather than mangled.
+
+Each upload also records **which club it belongs to**, so a video with more than two clubs
+can badge the right ones — that is what makes logos work in *last to stay*, which has 46.
+The app sends the club with the upload; the CLI takes `--crest-a-club "Arsenal"`. A crest
+bound to a club by name always wins over a generic slot, so uploading Arsenal's logo can
+never end up on whoever happens to be in slot A.
 
 Every club is drawn as a **badge**: a football inside a neon arc ring with a gap and two
 bright end caps, in the club's own colour. That is what shows before a logo is uploaded —
@@ -97,8 +112,9 @@ an unbadged club.
 
 This applies everywhere a club appears: the head-to-head header, club journey, match deep
 dive, the all-time race champion card, the season recap and all 46 rings in *last to stay*.
-Where a video has only one or two clubs worth badging, the two upload slots map onto them —
-in *last to stay*, slot A is the winner and slot B the runner-up (the preview labels both).
+Because each upload records its club, a logo lands on that club's badge and nowhere else —
+the other 45 balls stay balls. Without a club, the two slots fall back to the winner and
+runner-up in *last to stay* (the preview labels both).
 
 **Player photos** (per club, optional). Upload a face and the app produces three files:
 
@@ -122,7 +138,8 @@ CLI equivalents:
 
 ```bash
 npm run render -- "Arsenal" "Man City" \
-  --crest-a arsenal.png --crest-b city.png \
+  --crest-a arsenal.png --crest-a-club "Arsenal" \
+  --crest-b city.png --crest-b-club "Man City" \
   --player-a haaland.jpg --name-a "Erling Haaland" --num-a 9 \
   --preset master --out arsenal-city.mp4
 ```

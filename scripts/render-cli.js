@@ -99,13 +99,20 @@ function resolve(input) {
   const playerA = arg('--player-a', null);
   const playerB = arg('--player-b', null);
 
+  // A crest can also say which club it belongs to, which is what lets a video
+  // with more than two clubs (last to stay has 46) badge the right ones.
+  const crestAClub = arg('--crest-a-club', null);
+  const crestBClub = arg('--crest-b-club', null);
+
   if (crestA) {
     const r = await images.saveCrest(fs.readFileSync(crestA), path.basename(crestA));
     assets.crestA = r.url; picked.push(`crestA ${crestA}`);
+    if (crestAClub) { assets[`crest ${crestAClub}`] = r.url; picked.push(`crestA for ${crestAClub}`); }
   }
   if (crestB) {
     const r = await images.saveCrest(fs.readFileSync(crestB), path.basename(crestB));
     assets.crestB = r.url; picked.push(`crestB ${crestB}`);
+    if (crestBClub) { assets[`crest ${crestBClub}`] = r.url; picked.push(`crestB for ${crestBClub}`); }
   }
   if (playerA) {
     const r = await images.savePlayer(fs.readFileSync(playerA), path.basename(playerA));
