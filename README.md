@@ -9,21 +9,69 @@ Pick two teams → the app pulls every real meeting from open data → renders a
 ## Quick start
 
 ```bash
+git clone <your-repo-url> balls-of-neon
+cd balls-of-neon
 npm install
-npm run ingest     # build the match index from openfootball (~2 s)
-npm start          # http://localhost:3000
+npm start
 ```
 
-The music bed generates itself on first boot. That's it.
+Open **http://localhost:3000**.
 
-**Requirements:** Node 18+ and `ffmpeg`. The resolver looks for `FFMPEG_PATH`, then `bin/ffmpeg`, then the
-`ffmpeg-static` package, then imageio-ffmpeg, then `ffmpeg` on `PATH`.
+That's the whole setup. `npm install` pulls two packages (`@napi-rs/canvas` and `express`);
+the match data and fonts are already committed; the music bed generates itself on first boot.
 
-Don't want the UI? Render from the shell:
+### The one external requirement: ffmpeg
+
+Rendering needs **ffmpeg**. It's found automatically, in this order:
+
+1. `FFMPEG_PATH` environment variable
+2. a binary at `bin/ffmpeg` inside the project
+3. `node_modules/ffmpeg-static` (installed as an optional dependency)
+4. the `imageio-ffmpeg` Python package
+5. `ffmpeg` on your `PATH`
+
+Install it whichever way suits you:
+
+| Platform | Command |
+|---|---|
+| macOS | `brew install ffmpeg` |
+| Debian / Ubuntu | `sudo apt install ffmpeg` |
+| Windows | `winget install Gyan.FFmpeg`, or download from ffmpeg.org |
+| No package manager | drop a static build at `bin/ffmpeg` and `chmod +x` it |
+
+Then confirm everything is in place:
 
 ```bash
-npm run render -- "Arsenal" "Man City" --preset standard --bg midnight \
-  --question "DID YOU GUESS IT?" --out arsenal-city.mp4
+npm run doctor
+```
+
+It checks node, dependencies, ffmpeg, fonts, match data and write access, and prints the exact
+fix for anything missing. If that comes back clean, `npm start` will work.
+
+### If you cloned without the data
+
+`data/matches.json` is committed, so you normally don't need this. To rebuild it from source
+(public-domain openfootball fixtures on GitHub):
+
+```bash
+npm run ingest
+```
+
+### Common snags
+
+| Symptom | Cause / fix |
+|---|---|
+| Page loads but rendering fails instantly | ffmpeg missing — run `npm run doctor` |
+| `EADDRINUSE :3000` | something else is on that port — `PORT=4000 npm start` |
+| Blurry text in the exported video | you exported `draft`; pick **1080×1920** or **Master 4K** |
+| Render is slow | 4K masters take ~4 min for a 40 s video; `draft` takes ~18 s |
+| Uploads rejected | images must be PNG/JPG/WebP/SVG and under 12 MB |
+| Want it on your phone | `PORT=3000 npm start`, then visit your machine's LAN IP — it binds `0.0.0.0` |
+
+### Render from the terminal instead
+
+```bash
+npm run render -- "Arsenal" "Man City" --preset standard --out arsenal-city.mp4
 ```
 
 ---
