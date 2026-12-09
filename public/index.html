@@ -299,8 +299,13 @@
         <div class="label">Export</div>
         <div class="seg" id="presetSeg">
           <button data-preset="standard" class="on pink">1080×1920</button>
-          <button data-preset="master">Master · CRF 12</button>
+          <button data-preset="master">Master 4K</button>
           <button data-preset="draft">Draft · fast</button>
+          <button data-preset="mobile">Mobile · fastest</button>
+        </div>
+        <div class="assetnote" id="phoneHint" style="display:none">
+          On a phone, pick <b>Mobile</b> or <b>Draft</b> — 1080p takes much longer on a
+          mobile CPU, and Android may stop a long-running process.
         </div>
         <div class="seg" id="audioSeg" style="margin-top:10px">
           <button data-audio="lofi" class="on">Music</button>
@@ -817,6 +822,21 @@ function fail(msg) {
   $('err').textContent = msg;
   $('err').classList.add('show');
 }
+
+/* ---------------- device hints ---------------- */
+(function deviceHint() {
+  const ua = navigator.userAgent || '';
+  const isPhone = /Android|iPhone|iPad|Mobile/i.test(ua);
+  if (!isPhone) return;
+  $('phoneHint').style.display = 'block';
+  // default to the fastest preset on a phone, unless the user changes it
+  const mobileBtn = document.querySelector('#presetSeg button[data-preset="mobile"]');
+  if (mobileBtn) {
+    document.querySelectorAll('#presetSeg button').forEach((b) => b.classList.remove('on', 'pink'));
+    mobileBtn.classList.add('on', 'pink');
+    state.preset = 'mobile';
+  }
+})();
 
 /* ---------------- boot ---------------- */
 (async function boot() {

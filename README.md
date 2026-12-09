@@ -172,6 +172,60 @@ real crest in a video, upload it: the app only ever uses images *you* provide.
 
 ---
 
+## Running it on an Android phone
+
+The whole app — renderer included — runs on Android in Termux. `@napi-rs/canvas` ships a
+**prebuilt android-arm64 binary** that links against Android's own Bionic libc, so nothing has
+to be compiled. It needs **arm64** (any phone from the last several years).
+
+**Setup, from the Termux app:**
+
+```bash
+pkg install git
+git clone -b arena/4157edb0-my-app <your-repo-url> balls-of-neon
+cd balls-of-neon
+bash scripts/termux-setup.sh
+```
+
+That script installs `nodejs-lts`, `ffmpeg` and `git`, installs the dependencies, verifies the
+native canvas binary loads, and runs the doctor. Then:
+
+```bash
+npm start
+```
+
+Open **http://localhost:3000** in your phone's browser.
+
+When the phone sees a mobile browser it preselects the **Mobile** preset automatically. That
+matters: a 1080p RGBA frame is 8.3 MB, and encoding 1080 on a phone takes several minutes and a
+lot of battery.
+
+| Preset | On this sandbox CPU | Expect on a mid-range phone |
+|---|---|---|
+| Mobile 360×640 | 8.6 s | ~1 min |
+| Draft 540×960 | 16 s | ~2 min |
+| Standard 1080×1920 | 55 s | ~6–10 min |
+
+**Three Android-specific things that will bite you:**
+
+1. **Install Termux from F-Droid**, not Google Play — the Play Store build is discontinued and
+   its package mirrors are broken.
+2. **Android kills background processes.** If you switch away from Termux mid-render, Android 12+
+   may stop it (you'll see `[Process completed (signal 9)]`). Keep Termux in the foreground, or
+   run `pkg install termux-api` and `termux-wake-lock` first.
+3. **Saving the video.** Renders land in `media/`. To get them into your gallery:
+
+   ```bash
+   termux-setup-storage
+   cp media/*.mp4 ~/storage/shared/Movies/
+   ```
+
+**If your phone is 32-bit**, or you'd rather not install a terminal, the alternative is to run
+the app on any computer once and use it from your phone's browser over the same Wi-Fi
+(`npm start` binds `0.0.0.0`, so `http://<computer-ip>:3000` works).
+
+---
+
 ## Testing
 
 ```bash
