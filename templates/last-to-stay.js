@@ -1,0 +1,319 @@
+'use strict';
+/**
+ * Template: LAST TO STAY
+ *
+ * The elimination format. A field of clubs sits in a ring; one is cut every
+ * beat, its crest flying down into a ribbon that fills across the bottom like a
+ * progress bar. The field shrinks until a single club is left standing.
+ *
+ * The metric is stated plainly on screen at all times, because an elimination
+ * video is only as good as its rule: "MOST SEASONS IN THE PREMIER LEAGUE" or
+ * "MOST POINTS", with the countdown readout showing the value that is being
+ * beaten as the number to survive.
+ */
+
+const T = require('../lib/theme');
+const D = require('../lib/draw');
+const { club, shortDisplay } = require('../lib/clubs');
+
+const META = {
+  id: 'last-to-stay',
+  name: 'Last to stay',
+  blurb: 'The whole field in a ring, eliminated one by one until one club stands.',
+  input: 'none',
+  dataset: 'elimination',
+  refs: 'v02 / v06',
+};
+
+const G = {
+  kickerY: 262,
+  ringCx: 540,
+  ringCy: 790,
+  ringRx: 384,
+  ringRy: 336,
+  crestMin: 26,
+  crestMax: 46,
+  ribbonY: 1276,
+  ribbonH: 26,
+  readoutY: 1400,
+  footY: 1750,
+};
+
+/** Seconds between eliminations. Fast while the field is big, slower at the end. */
+function beatAt(i, count) {
+  // compress the early cuts: 0.22s each while 46 are up, stretching to 0.62s
+  // for the final few so the last names have time to be read
+  const t = i / Math.max(count - 1, 1);
+  return T.lerp(0.20, 0.62, Math.pow(t, 1.5));
+}
+
+function timing(elim) {
+  const n = elim.order.length;
+  const intro = 2.2;
+  let t = intro;
+  const beats = [];
+  for (let i = 0; i < n; i++) {
+    const dur = beatAt(i, n);
+    beats.push({ i, at: t, dur });
+    t += dur;
+  }
+  const elimEnd = t;              // last club cut: only the winner remains
+  return {
+    total: Math.ceil(elimEnd + 5.0),
+    intro, beats, elimEnd,
+    winnerAt: elimEnd + 0.5,
+    endAt: elimEnd + 4.4,
+  };
+}
+
+const duration = (elim) => timing(elim).total;
+
+function fitText(ctx, text, weight, size, maxWidth, family) {
+  let s = size;
+  ctx.font = `${weight} ${s}px ${family}`;
+  while (ctx.measureText(text).width > maxWidth && s > 14) {
+    s -= 1;
+    ctx.font = `${weight} ${s}px ${family}`;
+  }
+  return s;
+}
+
+function background(ctx, t, name) {
+  const bg = T.BG[name] || T.BG.midnight;
+  const g = ctx.createLinearGradient(0, 0, T.W * 0.55, T.H);
+  g.addColorStop(0, bg.a);
+  g.addColorStop(0.52, bg.b);
+  g.addColorStop(1, bg.c);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, T.W, T.H);
+
+  const drift = Math.sin(t * 0.35) * 46;
+  D.glow(ctx, T.W * 0.86 + drift, T.H * 0.12, T.W * 0.95, bg.blob1);
+  D.glow(ctx, T.W * 0.1 - drift, T.H * 0.74, T.W * 0.85, bg.blob2);
+
+  const v = ctx.createRadialGradient(T.W / 2, T.H * 0.44, T.W * 0.3, T.W / 2, T.H * 0.44, T.W * 1.1);
+  v.addColorStop(0, 'rgba(0,0,0,0)');
+  v.addColorStop(1, 'rgba(0,0,0,0.5)');
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, T.W, T.H);
+}
+
+function rgba(hex, a) {
+  const [r, g, b] = D.hexToRgb(hex);
+  return `rgba(${r},${g},${b},${a})`;
+}
+
+/** How many have been eliminated by time t. */
+function cutCount(t, tm) {
+  let n = 0;
+  for (const b of tm.beats) if (t >= b.at) n = b.i + 1;
+  return n;
+}
+
+function draw(ctx, t, elim, opts = {}) {
+  const tm = timing(elim);
+  background(ctx, t, opts.bg || 'midnight');
+
+  const total = elim.order.length;
+  const cut = cutCount(t, tm);
+  const survivors = elim.order.slice(cut);
+  const lastCut = cut > 0 ? elim.order[cut - 1] : null;
+
+  /* ---------------- header ---------------- */
+  const hp = T.win(t, 0.1, 1.0);
+  D.withFade(ctx, hp, T.lerp(-22, 0, T.easeOut(hp)), () => {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `800 26px ${T.FONT.bold}`;
+    ctx.fillStyle = rgba('#ff2bd1', 0.9);
+    ctx.fillText('LAST TO STAY WINS', T.W / 2, G.kickerY);
+
+    ctx.font = `800 44px ${T.FONT.black}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(elim.label, T.W / 2, G.kickerY + 56);
+
+    ctx.font = `600 21px ${T.FONT.semi}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.36)';
+    ctx.fillText(`ALL ${total} CLUBS · 2000-01 → 2025-26`, T.W / 2, G.kickerY + 94);
+  });
+
+  /* ---------------- the ring ---------------- */
+  const n = Math.max(survivors.length, 1);
+  const radius = n <= 6 ? G.crestMax + 8 : T.lerp(G.crestMax, G.crestMin, Math.min(n / 46, 1));
+
+  survivors.forEach((row, i) => {
+    // keep the ring positions stable as the field shrinks: survivors re-space
+    // evenly, which keeps the ring readable at every size
+    const angle = -Math.PI / 2 + (i / n) * Math.PI * 2;
+    const x = G.ringCx + Math.cos(angle) * G.ringRx;
+    const y = G.ringCy + Math.sin(angle) * G.ringRy;
+    const c = club(row.team);
+
+    // the most recently cut club leaves a fading ghost so the eye can follow it
+    const isFinalFew = survivors.length <= 3;
+    D.crest(ctx, x, y, radius, c, { label: survivors.length <= 8 });
+
+    if (isFinalFew) {
+      // name the last few clubs still standing
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const size = fitText(ctx, shortDisplay(row.team), 700, 19, 150, T.FONT.bold);
+      ctx.font = `700 ${size}px ${T.FONT.bold}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
+      ctx.fillText(shortDisplay(row.team), x, y + radius + 24);
+    }
+  });
+
+  /* ---------------- the cut: name + value ---------------- */
+  if (lastCut) {
+    const beat = tm.beats[cut - 1];
+    const since = t - beat.at;
+    const p = T.clamp(since / 0.22);
+    if (p < 1.6) {
+      const alpha = since < 0.45 ? 1 : T.clamp(1 - (since - 0.45) / 0.3);
+      ctx.save();
+      ctx.globalAlpha = alpha * T.easeOut(T.clamp(p * 2));
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `800 22px ${T.FONT.bold}`;
+      ctx.fillStyle = '#ff3b5c';
+      ctx.fillText('OUT', T.W / 2, G.ringCy - 46);
+
+      const name = shortDisplay(lastCut.team).toUpperCase();
+      const size = fitText(ctx, name, 800, 46, T.W - 220, T.FONT.black);
+      ctx.font = `800 ${size}px ${T.FONT.black}`;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(name, T.W / 2, G.ringCy + 4);
+
+      ctx.font = `700 20px ${T.FONT.bold}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.4)';
+      ctx.fillText(`${lastCut.score} ${elim.unit}`, T.W / 2, G.ringCy + 44);
+      ctx.restore();
+    }
+  }
+
+  /* ---------------- the ribbon ---------------- */
+  const rx = 90;
+  const rw = T.W - 180;
+  ctx.save();
+  ctx.fillStyle = 'rgba(255,255,255,0.07)';
+  D.roundRect(ctx, rx, G.ribbonY, rw, G.ribbonH, G.ribbonH / 2);
+  ctx.fill();
+
+  const filled = (cut / total) * rw;
+  if (filled > 1) {
+    const g = ctx.createLinearGradient(rx, 0, rx + rw, 0);
+    g.addColorStop(0, '#ff3b5c');
+    g.addColorStop(0.6, '#ff2bd1');
+    g.addColorStop(1, '#00e5ff');
+    ctx.fillStyle = g;
+    D.roundRect(ctx, rx, G.ribbonY, Math.max(filled, G.ribbonH), G.ribbonH, G.ribbonH / 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  /* ---------------- readouts ---------------- */
+  D.withFade(ctx, T.win(t, 1.4, 2.0), 0, () => {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // how many are left
+    for (let k = 0; k < 2; k++) {
+      const x = k === 0 ? 200 : T.W - 200;
+      ctx.font = `800 15px ${T.FONT.bold}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.fillText(k === 0 ? 'STILL IN' : 'ELIMINATED', x, G.readoutY - 26);
+
+      D.counterRise(ctx, x, G.readoutY + 22, k === 0 ? survivors.length : cut, {
+        size: 54, colour: k === 0 ? '#ffffff' : 'rgba(255,255,255,0.55)',
+        t, font: T.FONT.black, changedAt: k === 0 ? (tm.beats[cut - 1] || { at: 0 }).at : 0,
+      });
+    }
+
+    // the number to beat is what the next club out would have to beat: the
+    // LOWEST score still standing. survivors are ordered best-first, so that is
+    // the last element. Reading the first element instead showed the leader's
+    // score, which never moves and reads as broken.
+    if (survivors.length > 1) {
+      const weakest = survivors[survivors.length - 1];
+      ctx.textAlign = 'center';
+      ctx.font = `700 15px ${T.FONT.bold}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.fillText('NEXT ONE OUT', T.W / 2, G.readoutY - 26);
+      D.counterRise(ctx, T.W / 2, G.readoutY + 22, weakest.score, {
+        size: 54, colour: '#ffd447', t, font: T.FONT.black,
+        changedAt: (tm.beats[cut - 1] || { at: 0 }).at,
+      });
+      // say who it is, so the number has a face
+      ctx.font = `600 15px ${T.FONT.semi}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.28)';
+      ctx.fillText(shortDisplay(weakest.team), T.W / 2, G.readoutY + 62);
+    }
+  });
+
+  /* ---------------- the winner ---------------- */
+  if (t >= tm.winnerAt) {
+    const w = elim.winner;
+    const c = club(w.team);
+    const p = T.win(t, tm.winnerAt, tm.winnerAt + 0.7);
+
+    ctx.save();
+    ctx.globalAlpha = T.easeOut(p);
+    // hard cut to a clean scene, same discipline as the other templates
+    const base = ctx.createLinearGradient(0, 0, T.W * 0.5, T.H);
+    base.addColorStop(0, 'rgba(9,7,20,1)');
+    base.addColorStop(0.55, 'rgba(17,11,36,1)');
+    base.addColorStop(1, 'rgba(24,10,34,1)');
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, T.W, T.H);
+
+    D.glow(ctx, T.W / 2, 700, 460, rgba('#ffd447', 0.22 * p));
+
+    D.trophy(ctx, T.W / 2, 566, 150, { fill: '#ffd447', line: 'rgba(28,18,2,0.6)' });
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 22px ${T.FONT.bold}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.fillText('LAST TO STAY', T.W / 2, 704);
+
+    const name = shortDisplay(w.team).toUpperCase();
+    const size = fitText(ctx, name, 800, 68, T.W - 160, T.FONT.black);
+    ctx.font = `800 ${size}px ${T.FONT.black}`;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(name, T.W / 2, 776);
+
+    ctx.font = `800 30px ${T.FONT.black}`;
+    ctx.fillStyle = '#ffd447';
+    ctx.fillText(`${w.score} ${elim.unit}`, T.W / 2, 838);
+
+    ctx.font = `600 21px ${T.FONT.semi}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.34)';
+    ctx.fillText(
+      `${w.titles} TITLES · BEST FINISH ${ord(w.best)} · ${w.seasons} SEASONS`,
+      T.W / 2, 890,
+    );
+
+    ctx.font = `700 24px ${T.FONT.bold}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.62)';
+    ctx.fillText(opts.credits && opts.credits.question ? opts.credits.question : 'DID YOU GUESS IT?', T.W / 2, 1010);
+    ctx.restore();
+  }
+
+  /* ---------------- footer ---------------- */
+  if (t < tm.winnerAt) {
+    D.withFade(ctx, T.win(t, 0.5, 1.2), 0, () => {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `600 19px ${T.FONT.semi}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.2)';
+      ctx.fillText(`${(opts.credits && opts.credits.watermark) || 'BALLS OF NEON'} · openfootball · public domain`, T.W / 2, G.footY);
+    });
+  }
+}
+
+function ord(p) {
+  return p === 1 ? '1ST' : p === 2 ? '2ND' : p === 3 ? '3RD' : `${p}TH`;
+}
+
+module.exports = { META, duration, timing, draw, background, cutCount };

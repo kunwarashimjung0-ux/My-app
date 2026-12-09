@@ -26,6 +26,7 @@ const TEMPLATES = {
   'record-breakers': require('./templates/record-breakers'),
   'match-deep-dive': require('./templates/match-deep-dive'),
   'season-recap': require('./templates/season-recap'),
+  'last-to-stay': require('./templates/last-to-stay'),
 };
 
 /**
@@ -41,6 +42,10 @@ function bundleFor(tpl, a, b, third) {
   const kind = inputOf(tpl);
   if (kind === 'none') {
     // league-wide templates pick their own dataset
+    if (tpl.META.dataset === 'elimination') {
+      const metric = third === 'points' ? 'points' : 'seasons';
+      return stats.elimination(metric);
+    }
     if (tpl.META.dataset === 'season') {
       const season = stats.seasonList('pl').find((x) => x.season === third)
         || stats.seasonList('pl')[0];
@@ -145,6 +150,17 @@ function preview(req, res) {
   }
   if (kind === 'none') {
     // Two league-wide datasets so far: the all-time table and the record book.
+    if (tpl.META.dataset === 'elimination') {
+      // the preview only needs the shape of the field, not all 46 rows twice
+      const { order, field, ...rest } = full;
+      return res.json({
+        template,
+        input: 'none',
+        ...rest,
+        previewOrder: order.slice(0, 6).map((r) => ({ team: r.team, score: r.score })),
+        duration: tpl.duration(full, {}),
+      });
+    }
     if (tpl.META.dataset === 'season') {
       const { table, top4, bottom3, ...rest } = full;
       return res.json({

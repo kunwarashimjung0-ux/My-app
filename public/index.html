@@ -105,7 +105,8 @@
   .types{display:grid;grid-template-columns:1fr 1fr;gap:10px}
   .types button[data-template="alltime-race"],
   .types button[data-template="record-breakers"],
-  .types button[data-template="season-recap"]{grid-column:1 / -1}
+  .types button[data-template="season-recap"],
+  .types button[data-template="last-to-stay"]{grid-column:1 / -1}
   .types button{
     display:block;text-align:left;padding:14px 16px;border-radius:12px;cursor:pointer;
     background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09);
@@ -254,6 +255,21 @@
           <button data-template="season-recap">
             <b>Season recap</b><span>One whole season, in four beats</span>
           </button>
+          <button data-template="last-to-stay">
+            <b>Last to stay</b><span>The whole field, eliminated to one</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="card" id="metricCard" style="display:none">
+        <div class="label">Eliminate by</div>
+        <div class="seg" id="metricSeg">
+          <button data-metric="seasons" class="on">Most seasons</button>
+          <button data-metric="points">Most points</button>
+        </div>
+        <div class="assetnote">
+          Both are real: 25 seasons is a survival record, points is a quality record.
+          They give the same winner here, but for different reasons.
         </div>
       </div>
 
@@ -454,7 +470,7 @@ if (typeof window.fetch !== 'function') {
 const $ = (id) => document.getElementById(id);
 const state = {
   template: 'h2h-counter', single: false, none: false, meeting: false, meetingIdx: 0, meetings: [],
-  season: null, seasons: [],
+  season: null, seasons: [], metric: 'seasons',
   a: null, b: null, dur: 0, t: 0,
   bg: 'midnight', preset: 'standard', audio: 'lofi', question: 'DID YOU GUESS IT?',
   teams: [], foc: null, idx: 0, job: null, poll: null, hasResult: false,
@@ -791,9 +807,11 @@ function updateLeagueWide() {
   $('summary').classList.toggle('one', true);
   const recordsType = state.template === 'record-breakers';
   const seasonType = state.template === 'season-recap';
+  const elimType = state.template === 'last-to-stay';
   if (seasonType) loadSeasons();
   const seasonArg = seasonType && state.season ? `&season=${encodeURIComponent(state.season)}` : '';
-  fetch(`/api/preview?template=${state.template}${seasonArg}`)
+  const metricArg = elimType ? `&season=${state.metric}` : '';
+  fetch(`/api/preview?template=${state.template}${seasonArg}${metricArg}`)
     .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
     .then(({ ok, d }) => {
       if (!ok) { $('summary').classList.remove('show'); showWarn('Could not load the table.'); return; }
@@ -802,6 +820,7 @@ function updateLeagueWide() {
 
       if (recordsType) return renderRecordsSummary(d);
       if (seasonType) return renderSeasonSummary(d);
+      if (elimType) return renderEliminationSummary(d);
 
       const top = d.top || [];
       $('sA').textContent = top[0] ? top[0].pts : '–';
@@ -831,6 +850,30 @@ function updateLeagueWide() {
       loadFrame();
     })
     .catch(() => showWarn('Could not load the table.'));
+}
+
+/** The field elimination: who wins, and who goes first. */
+function renderEliminationSummary(d) {
+  $('sA').textContent = d.count;
+  $('sD').textContent = d.winner.score;
+  $('sB').textContent = d.runnerUp ? d.runnerUp.score : '–';
+  $('nA').textContent = 'clubs in';
+  $('nB').textContent = 'runner-up';
+  $('capA').textContent = '';
+
+  const max = Math.max(d.winner.score, 1);
+  $('barA').style.cssText = `width:100%;background:${d.aClub ? d.aClub.c1 : '#ffd447'}`;
+  $('barD').style.cssText = `width:100%;background:#8b7bff`;
+  $('barB').style.cssText = `width:100%;background:#00e5ff`;
+
+  const ended = (d.previewOrder || []).slice(-2).map((r) => r.team);
+  const facts = [
+    `winner: ${d.winner.team} (${d.winner.score} ${d.unit})`,
+    d.metric === 'seasons' ? 'eliminated by seasons survived' : 'eliminated by points won',
+    `first out: ${d.previewOrder && d.previewOrder[0] ? d.previewOrder[0].team : '–'}`,
+    `~${d.duration}s video`,
+  ];
+  $('facts').innerHTML = facts.map((f) => `<span class="fact">${f}</span>`).join('');
 }
 
 /** Load the available seasons once, for the recap picker. */
@@ -990,7 +1033,8 @@ document.querySelectorAll('#typeSeg button').forEach((b) => {
     state.template = b.dataset.template;
     state.single = state.template === 'club-journey';
     state.none = state.template === 'alltime-race' || state.template === 'record-breakers'
-      || state.template === 'season-recap';
+      || state.template === 'season-recap' || state.template === 'last-to-stay';
+    if (state.template === 'last-to-stay') applyMetricUI();
     state.meeting = state.template === 'match-deep-dive';
     state.meetingIdx = 0;
     state.meetings = [];
@@ -1014,7 +1058,26 @@ function applyTemplateLayout() {
   if (card) card.style.display = state.none ? 'none' : '';
   const seasonCard = $('seasonCard');
   if (seasonCard) seasonCard.style.display = state.template === 'season-recap' ? '' : 'none';
+  const metricCard = $('metricCard');
+  if (metricCard) metricCard.style.display = state.template === 'last-to-stay' ? '' : 'none';
 }
+
+function applyMetricUI() {
+  document.querySelectorAll('#metricSeg button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.metric === state.metric);
+  });
+}
+
+document.querySelectorAll('#metricSeg button').forEach((b) => {
+  b.onclick = () => {
+    state.metric = b.dataset.metric;
+    applyMetricUI();
+    state.t = 0;
+    $('done').classList.remove('show');
+    $('vid').style.display = 'none';
+    update();
+  };
+});
 
 const seasonPick = $('seasonPick2');
 if (seasonPick) {
@@ -1085,7 +1148,8 @@ $('go').onclick = async () => {
         b: (state.single || state.none) ? null : state.b.name,
         template: state.template,
         meeting: state.meeting ? state.meetingIdx : undefined,
-        season: state.template === 'season-recap' ? state.season : undefined,
+        season: state.template === 'season-recap' ? state.season
+          : state.template === 'last-to-stay' ? state.metric : undefined,
         preset: state.preset, bg: state.bg, audio: state.audio,
         question: state.question, assets: assetMap(), players: playerList(),
       }),

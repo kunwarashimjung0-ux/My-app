@@ -196,6 +196,31 @@ function draftSeason(d) { return d.match.season; }
   check('season recap renders a frame', recapFrame.status === 200
     && recapFrame.headers.get('content-type') === 'image/png');
 
+  /* ---- last to stay: the elimination format ---- */
+  const elim = await (await fetch(
+    `${BASE}/api/preview?template=last-to-stay&season=seasons`)).json();
+  check('last to stay fields every club', elim.count === 46, `${elim.count} clubs`);
+  check('last to stay eliminates by seasons first',
+    elim.metric === 'seasons' && elim.winner.score === 25,
+    `${elim.winner.team} ${elim.winner.score}`);
+  check('last to stay starts with the weakest club',
+    elim.previewOrder[0].team === 'Luton Town' || elim.previewOrder[0].score === 1,
+    `${elim.previewOrder[0].team} ${elim.previewOrder[0].score}`);
+  check('last to stay never ships both full orderings',
+    elim.order === undefined && elim.field === undefined);
+  check('last to stay duration is derived', elim.duration > 10 && elim.duration < 90,
+    `${elim.duration}s`);
+
+  const elimPts = await (await fetch(
+    `${BASE}/api/preview?template=last-to-stay&season=points`)).json();
+  check('last to stay can eliminate by points instead',
+    elimPts.metric === 'points' && elimPts.winner.score === 1904 && elimPts.unit === 'PTS',
+    `${elimPts.winner.team} ${elimPts.winner.score}`);
+
+  const elimFrame = await fetch(`${BASE}/api/frame?template=last-to-stay&season=points&t=9`);
+  check('last to stay renders a frame', elimFrame.status === 200
+    && elimFrame.headers.get('content-type') === 'image/png');
+
   const up = await fetch(`${BASE}/api/upload/crest`, {
     method: 'POST', headers: { 'content-type': 'image/png' },
     body: require('fs').readFileSync(require('path').join(__dirname, '..', 'analysis', 'testdata', 'crest.png')),

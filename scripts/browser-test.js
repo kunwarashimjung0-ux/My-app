@@ -355,6 +355,31 @@ async function waitFor(fn, label, timeout = 15000) {
   check('season recap frame endpoint renders', recapFrame.status === 200
     && recapFrame.headers.get('content-type') === 'image/png');
 
+  // ------------------------------------------------------------ last to stay
+  const elimBtn = doc.querySelector('#typeSeg button[data-template="last-to-stay"]');
+  check('a last-to-stay type is offered', !!elimBtn);
+  elimBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(900);
+
+  check('last to stay hides the club pickers', $('matchupCard').style.display === 'none');
+  check('last to stay shows its metric picker', $('metricCard').style.display !== 'none');
+  check('last to stay previews', $('summary').classList.contains('show'), $('warn').textContent);
+  check('last to stay counts the whole field', $('sA').textContent === '46', $('sA').textContent);
+  check('last to stay names the winner', /winner:/.test($('facts').textContent), $('facts').textContent);
+
+  // switch the metric and confirm the preview follows
+  const ptsBtn = doc.querySelector('#metricSeg button[data-metric="points"]');
+  ptsBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(1000);
+  check('switching the metric re-previews', $('summary').classList.contains('show'));
+  check('the points metric reports points',
+    /1904/.test($('facts').textContent) || /1904/.test($('sD').textContent),
+    $('facts').textContent);
+
+  const elimFrame = await fetch(`${BASE}/api/frame?template=last-to-stay&season=points&t=5`);
+  check('last to stay frame endpoint renders', elimFrame.status === 200
+    && elimFrame.headers.get('content-type') === 'image/png');
+
   // back to head-to-head: the second picker must come back
   doc.querySelector('#typeSeg button[data-template="h2h-counter"]')
     .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
@@ -363,6 +388,7 @@ async function waitFor(fn, label, timeout = 15000) {
     !doc.querySelector('.pickers').classList.contains('one'));
   check('switching back restores the club pickers', $('matchupCard').style.display !== 'none');
   check('switching back hides the season picker', $('seasonCard').style.display === 'none');
+  check('switching back hides the metric picker', $('metricCard').style.display === 'none');
 
   // ---------------------------------------------------------------- teardown
   dom.window.close();
