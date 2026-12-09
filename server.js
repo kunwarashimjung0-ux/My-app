@@ -14,6 +14,7 @@ const os = require('os');
 const crypto = require('crypto');
 
 const stats = require('./lib/stats');
+const images = require('./lib/images');
 const R = require('./lib/render');
 const { club, shortDisplay, fromNickname } = require('./lib/clubs');
 const ffmpeg = require('./lib/ffmpeg');
@@ -45,6 +46,7 @@ const app = express();
 app.use(express.json({ limit: '4mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 app.use('/media', express.static(R.OUT_DIR, { maxAge: '1h' }));
+app.use('/media/uploads', express.static(path.join(__dirname, 'media', 'uploads'), { maxAge: '1h' }));
 
 /* ------------------------------------------------------------------ data */
 
@@ -80,6 +82,10 @@ app.get('/api/teams', (req, res) => {
   res.json({ count: out.length, teams: out });
 });
 
+function playersFromQuery(req) {
+  try { return req.query.players ? JSON.parse(req.query.players) : []; } catch { return []; }
+}
+
 /** Preview payload: the computed stats for a matchup (no heavy chip list). */
 app.get('/api/h2h', (req, res) => {
   const a = resolveTeam(req.query.a);
@@ -99,7 +105,7 @@ app.get('/api/h2h', (req, res) => {
     aClub: club(full.a),
     bClub: club(full.b),
     previewChips: chips.slice(0, 10),
-    duration: TEMPLATES['h2h-counter'].duration(full),
+    duration: TEMPLATES['h2h-counter'].duration(full, { features: playersFromQuery(req) }),
   });
 });
 
@@ -107,21 +113,53 @@ app.get('/api/h2h', (req, res) => {
 app.get('/api/frame', async (req, res) => {
   try {
     const { a, b, t = '0', bg = 'midnight', template = 'h2h-counter', question } = req.query;
+    let assets = {}; let players = [];
+    try { if (req.query.assets) assets = JSON.parse(req.query.assets); } catch { /* ignore */ }
+    try { if (req.query.players) players = JSON.parse(req.query.players); } catch { /* ignore */ }
     const tpl = TEMPLATES[template];
     if (!tpl) return res.status(404).json({ error: 'unknown template' });
     const ra = resolveTeam(a); const rb = resolveTeam(b);
     if (!ra || !rb) return res.status(400).json({ error: 'unknown_team' });
     const h = stats.headToHead(ra, rb);
     if (!h) return res.status(404).json({ error: 'no_meetings' });
-    const dur = tpl.duration(h);
+    const dur = tpl.duration(h, { features: players });
     const tt = Math.max(0, Math.min(parseFloat(t) || 0, dur - 0.05));
-    const png = R.still(tpl, h, tt, 'standard', { bg, question });
+    const png = await R.stillWithAssets(tpl, h, tt, 'standard', { bg, question, assets, features: players });
     res.set('Content-Type', 'image/png');
     res.set('Cache-Control', 'public, max-age=86400');
     res.send(png);
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
+});
+
+/* --------------------------------------------------------------- uploads */
+
+const rawImage = express.raw({ type: ['image/*', 'application/octet-stream'], limit: 12 * 1024 * 1024 });
+
+app.post('/api/upload/crest', rawImage, async (req, res) => {
+  try {
+    if (!req.body || !req.body.length) return res.status(400).json({ error: 'empty_body', message: 'No file received.' });
+    const out = await images.saveCrest(req.body, req.get('x-filename') || 'crest');
+    res.json(out);
+  } catch (e) {
+    res.status(e.code === 413 ? 413 : 400).json({ error: 'upload_failed', message: e.message });
+  }
+});
+
+app.post('/api/upload/player', rawImage, async (req, res) => {
+  try {
+    if (!req.body || !req.body.length) return res.status(400).json({ error: 'empty_body', message: 'No file received.' });
+    const out = await images.savePlayer(req.body, req.get('x-filename') || 'player');
+    res.json(out);
+  } catch (e) {
+    res.status(e.code === 413 ? 413 : 400).json({ error: 'upload_failed', message: e.message });
+  }
+});
+
+app.delete('/api/upload/:id', (req, res) => {
+  const n = images.removeUpload(String(req.params.id));
+  res.json({ removed: n });
 });
 
 /* ---------------------------------------------------------------- render */
@@ -133,6 +171,7 @@ app.post('/api/render', (req, res) => {
   const {
     a, b, preset = 'standard', bg = 'midnight', template = 'h2h-counter',
     audio = 'lofi', question = 'DID YOU GUESS IT?', watermark = 'BALLS OF NEON',
+    assets = {}, players = [],
   } = req.body || {};
 
   const tpl = TEMPLATES[template];
@@ -158,7 +197,8 @@ app.post('/api/render', (req, res) => {
     preset,
     bg,
     audio: audioArg,
-    credits: { question, watermark },
+    assets,
+    credits: { question, watermark, features: Array.isArray(players) ? players : [] },
     onProgress: (p) => { job.progress = p; },
   })
     .then((r) => { Object.assign(job, { state: 'done', result: r }); })

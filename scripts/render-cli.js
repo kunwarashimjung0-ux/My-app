@@ -10,6 +10,7 @@ const path = require('path');
 const fs = require('fs');
 const stats = require('../lib/stats');
 const R = require('../lib/render');
+const images = require('../lib/images');
 const { shortDisplay, fromNickname } = require('../lib/clubs');
 
 function arg(flag, dflt) {
@@ -51,6 +52,40 @@ function resolve(input) {
   const question = arg('--question', 'DID YOU GUESS IT?');
   const out = arg('--out', null);
 
+  // Optional uploads, same pipeline as the web app:
+  //   --crest-a logo.png   --crest-b logo.png
+  //   --player-a face.jpg  --name-a "Bukayo Saka" --num-a 7
+  const assets = {};
+  const players = [];
+  const picked = [];
+
+  const crestA = arg('--crest-a', null);
+  const crestB = arg('--crest-b', null);
+  const playerA = arg('--player-a', null);
+  const playerB = arg('--player-b', null);
+
+  if (crestA) {
+    const r = await images.saveCrest(fs.readFileSync(crestA), path.basename(crestA));
+    assets.crestA = r.url; picked.push(`crestA ${crestA}`);
+  }
+  if (crestB) {
+    const r = await images.saveCrest(fs.readFileSync(crestB), path.basename(crestB));
+    assets.crestB = r.url; picked.push(`crestB ${crestB}`);
+  }
+  if (playerA) {
+    const r = await images.savePlayer(fs.readFileSync(playerA), path.basename(playerA));
+    assets.squadA = r.cutUrl || r.url; assets.headA = r.headUrl;
+    players.push({ side: 'a', name: arg('--name-a', 'PLAYER'), number: arg('--num-a', '') });
+    picked.push(`playerA ${playerA}${r.cutout.applied ? ' (background removed)' : ''}`);
+  }
+  if (playerB) {
+    const r = await images.savePlayer(fs.readFileSync(playerB), path.basename(playerB));
+    assets.squadB = r.cutUrl || r.url; assets.headB = r.headUrl;
+    players.push({ side: 'b', name: arg('--name-b', 'PLAYER'), number: arg('--num-b', '') });
+    picked.push(`playerB ${playerB}${r.cutout.applied ? ' (background removed)' : ''}`);
+  }
+  if (picked.length) console.log('[cli] uploads:', picked.join(', '));
+
   const bed = audioName !== 'none' ? path.join(__dirname, '..', 'media', 'audio', `${audioName}.mp3`) : null;
   if (bed && !fs.existsSync(bed)) {
     console.log('[cli] music bed missing — generating it');
@@ -65,7 +100,8 @@ function resolve(input) {
     preset,
     bg,
     audio: bed && fs.existsSync(bed) ? { path: bed } : null,
-    credits: { question },
+    assets,
+    credits: { question, features: players },
     onProgress: (p) => {
       const pct = Math.round(p * 100);
       if (pct !== last && pct % 10 === 0) {

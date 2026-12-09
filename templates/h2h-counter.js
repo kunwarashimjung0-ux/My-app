@@ -41,20 +41,24 @@ function streamSeconds(n) {
   return Math.min(Math.max(n * 0.5, 12), 42);
 }
 
-function timing(stats) {
+function timing(stats, opts = {}) {
   const n = stats.totalMatches;
   const intro = 1.3;
-  const streamStart = intro + 0.85;
+  // optional "player spotlight" beat, only when a picture was uploaded
+  const features = opts.features || [];
+  const spot = features.length ? 2.6 : 0;
+  const streamStart = intro + 0.85 + spot;
   const stream = streamSeconds(n);
   const statsStart = streamStart + stream;
   const endStart = statsStart + 1.9;
   return {
-    total: Math.ceil(endStart + 7.2),
+    total: Math.ceil(endStart + (features.length ? 7.6 : 7.2)),
     intro, streamStart, streamEnd: streamStart + stream, statsStart, endStart,
+    spotStart: intro + 0.5, spotEnd: intro + 0.85 + spot, features,
   };
 }
 
-const duration = (stats) => timing(stats).total;
+const duration = (stats, opts = {}) => timing(stats, opts).total;
 
 /* ---------------------------------------------------------------- helpers */
 
@@ -101,7 +105,9 @@ function background(ctx, t, name) {
 
 /* --------------------------------------------------------------- scenes */
 
-function drawLive(ctx, t, stats, A, B, tm) {
+function drawLive(ctx, t, stats, A, B, tm, assets = {}) {
+  const crestA = assets.crestA || null;
+  const crestB = assets.crestB || null;
   const shown = chipsVisible(t, tm, stats.totalMatches);
   const idx = Math.max(0, shown - 1);
   const cur = stats.series[idx] || { aWins: 0, draws: 0, bWins: 0 };
@@ -111,8 +117,8 @@ function drawLive(ctx, t, stats, A, B, tm) {
   const crestP = T.win(t, 0.05, 0.8);
   const slide = T.easeOutBack(crestP);
   D.withFade(ctx, T.clamp(crestP * 1.6), 0, () => {
-    D.crest(ctx, T.lerp(-90, T.W / 2 - 300, slide), G.crestY, G.crestR, A);
-    D.crest(ctx, T.lerp(T.W + 90, T.W / 2 + 300, slide), G.crestY, G.crestR, B);
+    D.crest(ctx, T.lerp(-90, T.W / 2 - 300, slide), G.crestY, G.crestR, A, { image: crestA });
+    D.crest(ctx, T.lerp(T.W + 90, T.W / 2 + 300, slide), G.crestY, G.crestR, B, { image: crestB });
   });
   D.withFade(ctx, T.win(t, 0.5, 0.9), 0, () => {
     ctx.textAlign = 'center';
@@ -156,7 +162,9 @@ function drawLive(ctx, t, stats, A, B, tm) {
 
   for (let i = 0; i < 3; i++) {
     const x = x0 + i * (G.cardW + G.cardGap);
-    const ap = T.win(t, 0.95 + i * 0.1, 1.45 + i * 0.1);
+    // cards arrive after the spotlight beat (if there is one)
+    const cardAt = (tm.features && tm.features.length) ? tm.spotEnd - 0.15 : 0.95;
+    const ap = T.win(t, cardAt + i * 0.1, cardAt + 0.5 + i * 0.1);
     if (ap <= 0) continue;
     D.withFade(ctx, T.easeOut(ap), T.lerp(46, 0, T.easeOut(ap)), () => {
       D.card(ctx, x, G.cardsY, G.cardW, G.cardH, {
@@ -178,7 +186,7 @@ function drawLive(ctx, t, stats, A, B, tm) {
 
   /* --- column headers + chips share their own centred grid --- */
   const chipsX0 = (T.W - (G.colW * 3 + G.gapX * 2)) / 2;
-  D.withFade(ctx, T.win(t, tm.streamStart - 0.7, tm.streamStart - 0.1), 0, () => {
+  D.withFade(ctx, T.win(t, Math.max(0.4, tm.streamStart - 0.7), Math.max(0.9, tm.streamStart - 0.1)), 0, () => {
     for (let i = 0; i < 3; i++) {
       const x = chipsX0 + i * (G.colW + G.gapX);
       ctx.textAlign = 'center';
@@ -194,12 +202,70 @@ function drawLive(ctx, t, stats, A, B, tm) {
   /* --- biggest wins --- */
   drawBiggestWins(ctx, t, tm, stats, A, B);
 
+  /* --- player credits strip --- */
+  drawCredits(ctx, t, tm, stats, A, B, assets);
+
   /* --- footer credit --- */
   D.withFade(ctx, T.win(t, 1.5, 2.2), 0, () => {
     ctx.textAlign = 'center';
     ctx.font = `600 21px ${T.FONT.med}`;
     ctx.fillStyle = 'rgba(255,255,255,0.3)';
     ctx.fillText(`${stats.dataWindow} · openfootball · public domain`, T.W / 2, G.footY);
+  });
+}
+
+/** Optional beat: uploaded players stand in a spotlight under each crest. */
+function drawSpotlight(ctx, t, tm, stats, A, B, assets) {
+  const feats = tm.features || [];
+  if (!feats.length) return;
+  const p = T.win(t, tm.spotStart, tm.spotEnd);
+  if (p <= 0 || p >= 1) return;
+
+  // occupy the empty stage between the subtitle and the grid, so nothing collides
+  const cy = 700;
+  const fade = Math.min(1, p * 4) * Math.min(1, (1 - p) * 4);
+
+  feats.forEach((f, i) => {
+    const side = f.side === 'b' ? 1 : 0;
+    const club = side ? B : A;
+    const img = (side ? assets.squadB : assets.squadA);
+    const head = (side ? assets.headB : assets.headA);
+    const cx = side ? T.W * 0.74 : T.W * 0.26;
+    const enter = T.easeOutBack(T.clamp((p - i * 0.08) / 0.55));
+
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.translate(0, (1 - enter) * 70);
+
+    // spotlight pool on the floor
+    const poolY = cy + 200;
+    const g = ctx.createRadialGradient(cx, poolY, 8, cx, poolY, 190);
+    g.addColorStop(0, `rgba(${club.c1.slice(1).match(/../g).map((h) => parseInt(h, 16)).join(',')},0.38)`);
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(cx - 200, poolY - 80, 400, 170);
+
+    // the cutout, else the head crop
+    const drewCut = D.playerCutout(ctx, img, cx - 175, cy - 230, 350, 420, { alpha: 1 });
+    if (!drewCut) {
+      D.playerHead(ctx, head, cx, cy - 10, 92, club);
+    }
+
+    // name plate
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `800 28px ${T.FONT.xbold}`;
+    ctx.fillStyle = '#ffffff';
+    const label = f.name ? f.name.toUpperCase() : 'PLAYER';
+    const s2 = fitText(ctx, label, 800, 28, 300, T.FONT.xbold);
+    ctx.font = `800 ${s2}px ${T.FONT.xbold}`;
+    ctx.fillText(label, cx, cy + 248);
+    if (f.number) {
+      ctx.font = `800 46px ${T.FONT.black}`;
+      ctx.fillStyle = D.shade(club.c1, 0.3);
+      ctx.fillText(`#${f.number}`, cx, cy + 300);
+    }
+    ctx.restore();
   });
 }
 
@@ -306,7 +372,40 @@ function drawBiggestWins(ctx, t, tm, stats, A, B) {
   });
 }
 
-function drawEnd(ctx, t, tm, stats, A, B, question) {
+function drawCredits(ctx, t, tm, stats, A, B, assets) {
+  const feats = tm.features || [];
+  if (!feats.length) return;
+  const p = T.win(t, tm.streamStart, tm.streamStart + 1.2);
+  if (p <= 0) return;
+
+  D.withFade(ctx, p, 0, () => {
+    const r = 26;
+    const labels = feats.map((f) => ({
+      name: f.name || '', num: f.number || '',
+      club: f.side === 'b' ? B : A,
+      head: f.side === 'b' ? assets.headB : assets.headA,
+    })).filter((f) => f.name);
+    if (!labels.length) return;
+
+    ctx.font = `700 22px ${T.FONT.bold}`;
+    const widths = labels.map((l) => ctx.measureText(l.num ? `${l.name} ${l.num}` : l.name).width + r * 2 + 26);
+    const total = widths.reduce((a, b) => a + b, 0) + 11 * (labels.length - 1);
+    let x = (T.W - total) / 2;
+    const y = G.footY - 52;
+
+    labels.forEach((l, i) => {
+      D.avatar(ctx, l.head, x + r, y, r, l.club);
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `700 22px ${T.FONT.bold}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.fillText(l.num ? `${l.name} ${l.num}` : l.name, x + r * 2 + 12, y + 1);
+      x += widths[i] + 11;
+    });
+  });
+}
+
+function drawEnd(ctx, t, tm, stats, A, B, question, assets = {}) {
   const p = T.win(t, tm.endStart, tm.endStart + 0.65);
   if (p <= 0) return;
 
@@ -337,8 +436,8 @@ function drawEnd(ctx, t, tm, stats, A, B, question) {
   });
 
   // crests + VS
-  D.crest(ctx, T.W / 2 - 108, y + 96, 48, A);
-  D.crest(ctx, T.W / 2 + 108, y + 96, 48, B);
+  D.crest(ctx, T.W / 2 - 108, y + 96, 48, A, { image: assets.crestA });
+  D.crest(ctx, T.W / 2 + 108, y + 96, 48, B, { image: assets.crestB });
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = `700 26px ${T.FONT.bold}`;
@@ -442,16 +541,19 @@ function drawEnd(ctx, t, tm, stats, A, B, question) {
 function draw(ctx, t, stats, opts = {}) {
   const A = club(stats.a);
   const B = club(stats.b);
-  const tm = timing(stats);
+  const assets = opts.assets || {};
+  const features = opts.features || [];
+  const tm = timing(stats, { features });
 
   background(ctx, t, opts.bg || 'midnight');
 
   if (t < tm.endStart) {
-    drawLive(ctx, t, stats, A, B, tm);
+    drawLive(ctx, t, stats, A, B, tm, assets);
+    drawSpotlight(ctx, t, tm, stats, A, B, assets);
   } else {
     // hold the last live frame as a silent backdrop for the crossfade
-    drawLive(ctx, tm.endStart - 0.02, stats, A, B, tm);
-    drawEnd(ctx, t, tm, stats, A, B, opts.question);
+    drawLive(ctx, tm.endStart - 0.02, stats, A, B, tm, assets);
+    drawEnd(ctx, t, tm, stats, A, B, opts.question, assets);
   }
 }
 

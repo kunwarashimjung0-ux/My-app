@@ -28,6 +28,46 @@ npm run render -- "Arsenal" "Man City" --preset standard --bg midnight \
 
 ---
 
+## Uploads — crests and player photos
+
+Real crests and faces are what make the video look like a broadcast package rather than a
+generated board. Both are uploaded in the app, handled once at upload time, and cached as
+decoded images for the render.
+
+**Crests** (per club). PNG, JPG, WebP or SVG, up to 12 MB. Centre-cropped square,
+supersampled to 320×320, lightly sharpened, then drawn as a glowing badge on a dark glass
+disc so both light and dark crests read against the neon background. Drop them on the two
+crest slots, or drag and drop onto the box.
+
+**Player photos** (per club, optional). Upload a face and the app produces three files:
+
+| Variant | Used for |
+|---|---|
+| `cut` | background removed — the player stands on the neon background in the spotlight beat |
+| `raw` | original framing — the fallback when no clean background was found |
+| `head` | circular crop, used for the small credit avatar |
+
+Background removal is a conservative flood fill from the frame edges, keyed on the
+*dominant* border colour rather than the average (an average smears a white wall and a dark
+shirt into a colour that matches neither). If the border isn't mostly one colour — a pitch,
+a crowd, a busy portrait — it skips the cutout and uses `raw`, so a bad photo can't turn
+into a mangled one.
+
+Adding a player also adds a **2.6 s spotlight beat** after the intro, where the cutout stands
+under a coloured light pool with the player's name and number, and a credit chip with their
+avatar appears in the live scene. Uploads are local to the app; nothing is sent anywhere.
+
+CLI equivalents:
+
+```bash
+npm run render -- "Arsenal" "Man City" \
+  --crest-a arsenal.png --crest-b city.png \
+  --player-a haaland.jpg --name-a "Erling Haaland" --num-a 9 \
+  --preset master --out arsenal-city.mp4
+```
+
+---
+
 ## What it makes
 
 **Head-to-head counter** — the first format shipped (reference videos v01 / v03).
@@ -35,6 +75,7 @@ npm run render -- "Arsenal" "Man City" --preset standard --bg midnight \
 | Beat | What happens |
 |---|---|
 | 0.0–1.3 s | crests slide in, "EVERY ARSENAL vs MAN CITY GAME" stamps down |
+| 1.3–3.9 s | *(only with a player uploaded)* spotlight beat — cutout, name, number |
 | 1.3–27 s | counters climb while match chips stream into **win / draw / win** columns |
 | 27–29 s | biggest-win cards fly in, counters settle |
 | 29–37 s | result card: record, verdict, goal split, longest run, comment prompt |
@@ -77,8 +118,9 @@ set failed at all three:
 
 Every scoreline in every video is a real result. Nothing is invented.
 
-**Crests are never fetched or bundled** — they are trademarked. Each club renders as a
-colour-coded neon monogram from `lib/clubs.js`, keyed to the club's real colours.
+****Crests are never fetched or bundled** — they are trademarked. By default each club renders as a
+colour-coded neon monogram from `lib/clubs.js`, keyed to the club's real colours. If you want a
+real crest in a video, upload it: the app only ever uses images *you* provide.
 
 ---
 
@@ -90,6 +132,9 @@ colour-coded neon monogram from `lib/clubs.js`, keyed to the club's real colours
 | `GET` | `/api/teams?q=` | search clubs (name, short name, code, nickname) |
 | `GET` | `/api/h2h?a=&b=` | computed head-to-head record |
 | `GET` | `/api/frame?a=&b=&t=&bg=` | one PNG frame (the live preview) |
+| `POST` | `/api/upload/crest` | raw image body → normalised crest |
+| `POST` | `/api/upload/player` | raw image body → `{url, cutUrl, headUrl}` |
+| `DELETE` | `/api/upload/:id` | remove an upload |
 | `POST` | `/api/render` | start a render → `{ id }` |
 | `GET` | `/api/render/:id` | poll progress → `{ state, progress, result }` |
 | `POST` | `/api/render-sync` | blocking render (scripts/tests) |
@@ -109,6 +154,7 @@ lib/
   theme.js             design system (grid, type scale, palettes, easing)
   draw.js              canvas primitives (cards, neon glow, crests, counters)
   render.js            canvas → ffmpeg pipeline + quality presets + audio mux
+  images.js            crest/player upload pipeline (crop, cutout, head crop)
   ffmpeg.js            portable ffmpeg resolution
 templates/
   h2h-counter.js       the head-to-head video

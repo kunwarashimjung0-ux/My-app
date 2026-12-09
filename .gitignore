@@ -7,7 +7,8 @@ analysis/thumbs/
 *.mp4
 node_modules/
 
-# rendered videos + generated audio are build artifacts
+# rendered videos, generated audio and user uploads are build artifacts
 media/*.mp4
 media/audio/
+media/uploads/
 data/cache/
