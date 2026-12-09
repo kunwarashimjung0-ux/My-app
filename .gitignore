@@ -1,4 +1,4 @@
-# Downloaded source videos and derived analysis artifacts
+# downloaded sources and derived artifacts
 google_drive/
 analysis/frames/
 analysis/crops/
@@ -6,3 +6,8 @@ analysis/ends/
 analysis/thumbs/
 *.mp4
 node_modules/
+
+# rendered videos + generated audio are build artifacts
+media/*.mp4
+media/audio/
+data/cache/

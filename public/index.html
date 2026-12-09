@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Balls of Neon — football data videos</title>
+<meta name="description" content="Make neon football data videos for any two clubs. Full quality export." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<style>
+  :root{
+    --bg:#07060f; --panel:#100e1e; --panel2:#171430;
+    --ink:#fff; --dim:rgba(255,255,255,.62); --faint:rgba(255,255,255,.36);
+    --line:rgba(255,255,255,.10);
+    --pink:#ff2bd1; --cyan:#00e5ff; --violet:#7c4dff; --gold:#ffd84d; --mint:#3dffab;
+    --radius:18px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:
+      radial-gradient(1100px 700px at 82% -8%, rgba(255,43,209,.20), transparent 62%),
+      radial-gradient(900px 620px at 4% 104%, rgba(0,229,255,.16), transparent 60%),
+      var(--bg);
+    color:var(--ink);
+    font-family:'Montserrat',system-ui,-apple-system,'Segoe UI',sans-serif;
+    -webkit-font-smoothing:antialiased;
+    min-height:100vh;
+  }
+  .wrap{max-width:1360px;margin:0 auto;padding:22px 22px 60px}
+
+  /* ---------- header ---------- */
+  header{display:flex;align-items:center;gap:14px;margin-bottom:24px;flex-wrap:wrap}
+  .logo{
+    width:44px;height:44px;border-radius:50%;flex:0 0 auto;
+    background:conic-gradient(from 200deg,#ff2bd1,#7c4dff,#00e5ff,#ff2bd1);
+    box-shadow:0 0 26px rgba(255,43,209,.55), inset 0 0 14px rgba(0,0,0,.5);
+    position:relative;
+  }
+  .logo::after{
+    content:'';position:absolute;inset:11px;border-radius:50%;
+    background:var(--bg);box-shadow:inset 0 0 10px rgba(0,229,255,.5);
+  }
+  h1{font-size:22px;margin:0;letter-spacing:.14em;font-weight:800;text-transform:uppercase}
+  h1 span{background:linear-gradient(90deg,var(--pink),var(--cyan));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .tagline{color:var(--faint);font-size:12.5px;letter-spacing:.06em;margin-top:2px}
+  .status{margin-left:auto;display:flex;gap:8px;align-items:center;font-size:11.5px;color:var(--faint)}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--mint);box-shadow:0 0 8px var(--mint)}
+
+  /* ---------- layout ---------- */
+  .grid{display:grid;grid-template-columns:1fr 430px;gap:26px;align-items:start}
+  @media (max-width:1080px){.grid{grid-template-columns:1fr}}
+
+  .card{
+    background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));
+    border:1px solid var(--line);border-radius:var(--radius);padding:20px;
+  }
+  .card + .card{margin-top:18px}
+  .label{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--faint);font-weight:700;margin-bottom:12px}
+
+  /* ---------- club pickers ---------- */
+  .pickers{display:grid;grid-template-columns:1fr auto 1fr;gap:14px;align-items:center}
+  .vs{font-size:12px;font-weight:800;color:var(--faint);letter-spacing:.2em}
+  .picker{position:relative}
+  .picker input{
+    width:100%;padding:14px 16px 14px 52px;border-radius:14px;font-size:15px;font-weight:700;
+    background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--ink);
+    outline:none;transition:.18s;font-family:inherit;
+  }
+  .picker input:focus{border-color:rgba(255,43,209,.55);box-shadow:0 0 0 3px rgba(255,43,209,.12)}
+  .picker .chip{
+    position:absolute;left:12px;top:50%;transform:translateY(-50%);
+    width:30px;height:30px;border-radius:50%;display:grid;place-items:center;
+    font-size:10px;font-weight:900;color:#0b0a16;letter-spacing:.02em;
+  }
+  .results{
+    position:absolute;z-index:40;left:0;right:0;top:calc(100% + 6px);
+    background:#15122a;border:1px solid var(--line);border-radius:14px;
+    max-height:290px;overflow:auto;box-shadow:0 24px 60px rgba(0,0,0,.6);display:none;
+  }
+  .results.open{display:block}
+  .opt{display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;font-size:13.5px}
+  .opt:hover,.opt.active{background:rgba(255,255,255,.07)}
+  .opt .chip{position:static;transform:none;width:26px;height:26px;font-size:9px;flex:0 0 auto}
+  .opt small{margin-left:auto;color:var(--faint);font-size:11px;font-weight:600}
+
+  /* ---------- summary ---------- */
+  .summary{display:none;margin-top:18px}
+  .summary.show{display:block;animation:fade .35s ease}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .scoreline{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;margin-bottom:16px}
+  .side{text-align:center}
+  .side .num{font-size:44px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+  .side .nm{font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);margin-top:7px;font-weight:700}
+  .mid{text-align:center;color:var(--faint);font-size:11px;letter-spacing:.14em;font-weight:700}
+  .mid b{display:block;font-size:15px;color:var(--dim);margin-bottom:2px}
+  .bar{display:flex;height:9px;border-radius:5px;overflow:hidden;margin:4px 0 6px;background:rgba(255,255,255,.07)}
+  .bar i{display:block;height:100%}
+  .facts{display:flex;flex-wrap:wrap;gap:7px;margin-top:14px}
+  .fact{font-size:11px;font-weight:700;letter-spacing:.04em;padding:6px 11px;border-radius:20px;background:rgba(255,255,255,.07);color:var(--dim)}
+  .warn{margin-top:14px;padding:12px 14px;border-radius:12px;font-size:12.5px;line-height:1.5;
+    background:rgba(255,77,109,.10);border:1px solid rgba(255,77,109,.3);color:#ffc2cc;display:none}
+  .warn.show{display:block}
+
+  /* ---------- options ---------- */
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  .seg{display:flex;gap:6px;background:rgba(255,255,255,.045);padding:5px;border-radius:13px;flex-wrap:wrap}
+  .seg button{
+    border:0;background:transparent;color:var(--dim);font-family:inherit;font-size:12px;font-weight:700;
+    padding:9px 13px;border-radius:9px;cursor:pointer;transition:.16s;letter-spacing:.03em;
+  }
+  .seg button:hover{color:var(--ink)}
+  .seg button.on{background:rgba(255,255,255,.12);color:var(--ink);box-shadow:0 2px 10px rgba(0,0,0,.3)}
+  .seg button.on.pink{background:rgba(255,43,209,.22);box-shadow:0 0 0 1px rgba(255,43,209,.45)}
+  .swatch{width:14px;height:14px;border-radius:4px;display:inline-block;vertical-align:-2px;margin-right:6px}
+  .field{margin-top:14px}
+  .field input[type=text]{
+    width:100%;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.05);
+    border:1px solid var(--line);color:var(--ink);font-family:inherit;font-size:13.5px;font-weight:600;outline:none;
+  }
+  .field input[type=text]:focus{border-color:rgba(0,229,255,.5)}
+
+  /* ---------- preview ---------- */
+  .preview{position:sticky;top:22px}
+  .phone{
+    position:relative;border-radius:26px;overflow:hidden;background:#000;
+    border:1px solid rgba(255,255,255,.14);
+    box-shadow:0 30px 90px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.04) inset;
+    aspect-ratio:9/16;
+  }
+  .phone img{width:100%;height:100%;object-fit:cover;display:block}
+  .phone video{width:100%;height:100%;object-fit:cover;display:block}
+  .phone .ph{
+    position:absolute;inset:0;display:grid;place-items:center;text-align:center;
+    color:var(--faint);font-size:12.5px;line-height:1.7;padding:30px;
+  }
+  .scrub{margin-top:12px;display:flex;align-items:center;gap:10px}
+  .scrub input[type=range]{flex:1;accent-color:var(--pink);height:4px}
+  .scrub span{font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums;min-width:74px;text-align:right}
+
+  /* ---------- export ---------- */
+  .export{display:flex;gap:10px;margin-top:16px}
+  .btn{
+    flex:1;border:0;border-radius:14px;padding:15px 18px;font-family:inherit;font-weight:800;
+    font-size:13.5px;letter-spacing:.05em;cursor:pointer;transition:.18s;text-transform:uppercase;
+  }
+  .btn.primary{
+    background:linear-gradient(100deg,var(--pink),var(--violet) 55%,var(--cyan));
+    color:#0b0210;box-shadow:0 10px 30px rgba(255,43,209,.32);
+  }
+  .btn.primary:hover:not(:disabled){transform:translateY(-1px);box-shadow:0 14px 38px rgba(255,43,209,.42)}
+  .btn:disabled{opacity:.45;cursor:not-allowed;transform:none}
+  .progress{margin-top:14px;display:none}
+  .progress.show{display:block}
+  .progress .track{height:7px;border-radius:4px;background:rgba(255,255,255,.09);overflow:hidden}
+  .progress .fill{height:100%;width:0;border-radius:4px;background:linear-gradient(90deg,var(--pink),var(--cyan));transition:width .3s}
+  .progress .meta{display:flex;justify-content:space-between;font-size:11.5px;color:var(--faint);margin-top:8px}
+  .done{display:none;margin-top:14px;padding:14px;border-radius:14px;background:rgba(61,255,171,.08);border:1px solid rgba(61,255,171,.28)}
+  .done.show{display:block}
+  .done a{
+    display:block;text-align:center;text-decoration:none;color:#062018;font-weight:800;font-size:13px;
+    letter-spacing:.05em;padding:12px;border-radius:11px;background:var(--mint);margin-top:10px;text-transform:uppercase;
+  }
+  .done p{margin:0;font-size:12px;color:var(--dim);text-align:center}
+  .err{display:none;margin-top:14px;padding:12px 14px;border-radius:12px;font-size:12.5px;
+    background:rgba(255,77,109,.1);border:1px solid rgba(255,77,109,.3);color:#ffc2cc}
+  .err.show{display:block}
+  .foot{margin-top:26px;font-size:11px;color:var(--faint);line-height:1.8}
+  .foot a{color:var(--dim)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo" aria-hidden="true"></div>
+    <div>
+      <h1>Balls of <span>Neon</span></h1>
+      <div class="tagline">Neon football data-videos · any two clubs · full quality</div>
+    </div>
+    <div class="status" id="status"><span class="dot"></span><span id="statusText">loading…</span></div>
+  </header>
+
+  <div class="grid">
+    <!-- ---------------- controls ---------------- -->
+    <div>
+      <div class="card">
+        <div class="label">Matchup</div>
+        <div class="pickers">
+          <div class="picker">
+            <span class="chip" id="chipA" style="background:#ff2b4e">ARS</span>
+            <input id="teamA" placeholder="Team A — e.g. Arsenal" autocomplete="off" spellcheck="false" />
+            <div class="results" id="resA"></div>
+          </div>
+          <div class="vs">VS</div>
+          <div class="picker">
+            <span class="chip" id="chipB" style="background:#6cabdd">MCI</span>
+            <input id="teamB" placeholder="Team B — e.g. Man City" autocomplete="off" spellcheck="false" />
+            <div class="results" id="resB"></div>
+          </div>
+        </div>
+
+        <div class="summary" id="summary">
+          <div class="scoreline">
+            <div class="side">
+              <div class="num" id="sA">–</div>
+              <div class="nm" id="nA">Team A wins</div>
+            </div>
+            <div class="mid"><b id="sD">–</b>DRAWS</div>
+            <div class="side">
+              <div class="num" id="sB">–</div>
+              <div class="nm" id="nB">Team B wins</div>
+            </div>
+          </div>
+          <div class="bar"><i id="barA"></i><i id="barD"></i><i id="barB"></i></div>
+          <div class="facts" id="facts"></div>
+          <div class="warn" id="warn"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label">Look</div>
+        <div class="seg" id="bgSeg">
+          <button data-bg="midnight" class="on"><span class="swatch" style="background:linear-gradient(135deg,#1b1040,#2a0f3d)"></span>Midnight</button>
+          <button data-bg="plum"><span class="swatch" style="background:linear-gradient(135deg,#2d0a2b,#3d0f2a)"></span>Plum</button>
+          <button data-bg="abyss"><span class="swatch" style="background:linear-gradient(135deg,#061428,#0b1f3a)"></span>Abyss</button>
+          <button data-bg="ember"><span class="swatch" style="background:linear-gradient(135deg,#2e0a10,#3d1218)"></span>Ember</button>
+        </div>
+
+        <div class="field">
+          <div class="label">Closing question</div>
+          <input type="text" id="question" maxlength="42" value="DID YOU GUESS IT?" />
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label">Export</div>
+        <div class="seg" id="presetSeg">
+          <button data-preset="standard" class="on pink">1080×1920</button>
+          <button data-preset="master">Master · CRF 12</button>
+          <button data-preset="draft">Draft · fast</button>
+        </div>
+        <div class="seg" id="audioSeg" style="margin-top:10px">
+          <button data-audio="lofi" class="on">Music</button>
+          <button data-audio="none">No audio</button>
+        </div>
+        <div class="export">
+          <button class="btn primary" id="go" disabled>Render &amp; download</button>
+        </div>
+        <div class="progress" id="prog">
+          <div class="track"><div class="fill" id="fill"></div></div>
+          <div class="meta"><span id="progText">rendering…</span><span id="progPct">0%</span></div>
+        </div>
+        <div class="done" id="done">
+          <p id="doneMeta"></p>
+          <a id="dl" href="#" download>Download video</a>
+        </div>
+        <div class="err" id="err"></div>
+      </div>
+
+      <div class="foot">
+        Data: <a href="https://github.com/openfootball/england" target="_blank" rel="noopener">openfootball</a>
+        — public domain. Premier League &amp; Championship, 2000-01 onward.<br />
+        Crests are never fetched or bundled: each club is drawn as a colour-coded neon monogram.
+      </div>
+    </div>
+
+    <!-- ---------------- preview ---------------- -->
+    <div class="preview">
+      <div class="phone" id="phone">
+        <div class="ph" id="placeholder">Pick two clubs to see the video</div>
+        <img id="frame" alt="Video preview frame" style="display:none" />
+        <video id="vid" style="display:none" controls playsinline></video>
+      </div>
+      <div class="scrub">
+        <input type="range" id="scrub" min="0" max="100" value="0" step="0.5" />
+        <span id="time">0.0 / 0.0s</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const state = {
+  a: null, b: null, dur: 0, t: 0,
+  bg: 'midnight', preset: 'standard', audio: 'lofi', question: 'DID YOU GUESS IT?',
+  teams: [], foc: null, idx: 0, job: null, poll: null, hasResult: false,
+};
+
+/* ---------------- teams ---------------- */
+async function loadTeams() {
+  const r = await fetch('/api/teams');
+  const d = await r.json();
+  state.teams = d.teams;
+}
+function scoreTeam(t, q) {
+  const n = t.name.toLowerCase(), s = q.toLowerCase();
+  if (n === s) return 100;
+  if (n.startsWith(s)) return 90 - n.length * 0.01;
+  if (t.short.toLowerCase().startsWith(s)) return 88 - n.length * 0.01;
+  if (n.includes(s)) return 70 - n.indexOf(s);
+  if (t.code.toLowerCase() === s) return 95;
+  return 0;
+}
+function suggest(q) {
+  if (!q) return state.teams.slice(0, 12);
+  return state.teams
+    .map((t) => ({ t, s: scoreTeam(t, q) }))
+    .filter((x) => x.s > 0)
+    .sort((x, y) => y.s - x.s)
+    .slice(0, 12)
+    .map((x) => x.t);
+}
+function renderResults(which) {
+  const q = $(`team${which}`).value.trim();
+  const list = suggest(q);
+  const box = $(`res${which}`);
+  if (!list.length) { box.classList.remove('open'); return; }
+  box.innerHTML = list.map((t, i) => `
+    <div class="opt${i === state.idx ? ' active' : ''}" data-name="${t.name}" data-short="${t.short}">
+      <span class="chip" style="background:${t.c1}">${t.code}</span>
+      <span>${t.name}</span>
+      <small>${t.first.slice(0, 4)}–${t.last.slice(0, 4)}</small>
+    </div>`).join('');
+  box.classList.add('open');
+  box.querySelectorAll('.opt').forEach((el) => {
+    el.onclick = () => pick(which, el.dataset.name);
+  });
+}
+function pick(which, name) {
+  const t = state.teams.find((x) => x.name === name);
+  if (!t) return;
+  if (which === 'A') state.a = t; else state.b = t;
+  $(`team${which}`).value = t.short;
+  const chip = $(`chip${which}`);
+  chip.textContent = t.code;
+  chip.style.background = t.c1;
+  chip.style.color = luminance(t.c1) > 0.62 ? '#0b0a16' : '#fff';
+  $(`res${which}`).classList.remove('open');
+  state.hasResult = false;
+  $('done').classList.remove('show');
+  $('vid').style.display = 'none';
+  update();
+}
+function luminance(hex) {
+  const h = hex.replace('#', '');
+  const v = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+['A', 'B'].forEach((which) => {
+  const input = $(`team${which}`);
+  const box = $(`res${which}`);
+  input.addEventListener('focus', () => { state.foc = which; state.idx = 0; renderResults(which); });
+  input.addEventListener('input', () => { state.idx = 0; renderResults(which); });
+  input.addEventListener('keydown', (e) => {
+    const opts = box.querySelectorAll('.opt');
+    if (e.key === 'ArrowDown') { e.preventDefault(); state.idx = Math.min(state.idx + 1, opts.length - 1); renderResults(which); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); state.idx = Math.max(state.idx - 1, 0); renderResults(which); }
+    if (e.key === 'Enter') { e.preventDefault(); if (opts[state.idx]) opts[state.idx].click(); }
+    if (e.key === 'Escape') box.classList.remove('open');
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest(`#team${which}`) && !e.target.closest(`#res${which}`)) box.classList.remove('open');
+  });
+});
+
+/* ---------------- main update ---------------- */
+let previewTimer = null;
+function update() {
+  const both = state.a && state.b;
+  $('go').disabled = !both || state.job === 'running';
+  if (!both) { $('summary').classList.remove('show'); return; }
+  if (state.a.name === state.b.name) {
+    showWarn('Pick two different clubs.');
+    return;
+  }
+  fetch(`/api/h2h?a=${encodeURIComponent(state.a.name)}&b=${encodeURIComponent(state.b.name)}`)
+    .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+    .then(({ ok, d }) => {
+      if (!ok) {
+        $('summary').classList.remove('show');
+        showWarn(d.message || 'No meetings in the available data.');
+        return;
+      }
+      $('warn').classList.remove('show');
+      $('summary').classList.add('show');
+
+      const total = d.totalMatches || 1;
+      $('sA').textContent = d.aWins;
+      $('sB').textContent = d.bWins;
+      $('sD').textContent = d.draws;
+      $('nA').textContent = `${d.aClub.short} wins`;
+      $('nB').textContent = `${d.bClub.short} wins`;
+
+      const pa = (d.aWins / total) * 100, pd = (d.draws / total) * 100, pb = (d.bWins / total) * 100;
+      $('barA').style.cssText = `width:${pa}%;background:${d.aClub.c1}`;
+      $('barD').style.cssText = `width:${pd}%;background:#8b7bff`;
+      $('barB').style.cssText = `width:${pb}%;background:${d.bClub.c1}`;
+
+      const facts = [
+        `${d.totalMatches} meetings`,
+        d.dataWindow,
+        `${d.goalsPerGame} goals/game`,
+        `${d.aGoals}–${d.bGoals} goals`,
+      ];
+      if (d.longestRun && d.longestRun.team) {
+        const who = d.longestRun.team === 'a' ? d.aClub.short : d.bClub.short;
+        facts.push(`${who} ${d.longestRun.len} in a row`);
+      }
+      facts.push(`~${d.duration}s video`);
+      $('facts').innerHTML = facts.map((f) => `<span class="fact">${f}</span>`).join('');
+
+      state.dur = d.duration || 0;
+      $('scrub').max = state.dur;
+      state.t = Math.min(state.t, state.dur);
+      loadFrame();
+    })
+    .catch(() => showWarn('Could not load stats.'));
+}
+function showWarn(msg) {
+  $('warn').textContent = msg;
+  $('warn').classList.add('show');
+  $('go').disabled = true;
+}
+
+function loadFrame() {
+  if (!state.a || !state.b || !state.dur) return;
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(() => {
+    const url = `/api/frame?a=${encodeURIComponent(state.a.name)}&b=${encodeURIComponent(state.b.name)}` +
+      `&t=${state.t.toFixed(2)}&bg=${state.bg}&question=${encodeURIComponent(state.question)}`;
+    const img = $('frame');
+    img.onload = () => {
+      $('frame').style.display = 'block';
+      $('vid').style.display = 'none';
+      $('placeholder').style.display = 'none';
+    };
+    img.src = url;
+    $('time').textContent = `${state.t.toFixed(1)} / ${state.dur.toFixed(0)}s`;
+  }, 90);
+}
+
+/* ---------------- controls ---------------- */
+$('scrub').addEventListener('input', (e) => {
+  state.t = parseFloat(e.target.value) || 0;
+  // if a finished video is loaded, seek it; otherwise re-render the frame
+  if ($('vid').style.display === 'block' && $('vid').duration) {
+    $('vid').currentTime = Math.min(state.t, $('vid').duration - 0.05);
+    $('time').textContent = `${state.t.toFixed(1)} / ${state.dur.toFixed(0)}s`;
+    return;
+  }
+  loadFrame();
+});
+
+// when the rendered video plays, keep the time readout honest
+const vidEl = $('vid');
+vidEl.addEventListener('timeupdate', () => {
+  if (!$('vid').style.display.includes('block')) return;
+  state.t = vidEl.currentTime || 0;
+  $('scrub').value = state.t;
+  $('time').textContent = `${state.t.toFixed(1)} / ${state.dur.toFixed(0)}s`;
+});
+
+document.querySelectorAll('#bgSeg button').forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll('#bgSeg button').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    state.bg = b.dataset.bg;
+    loadFrame();
+  };
+});
+document.querySelectorAll('#presetSeg button').forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll('#presetSeg button').forEach((x) => x.classList.remove('on', 'pink'));
+    b.classList.add('on', 'pink');
+    state.preset = b.dataset.preset;
+  };
+});
+document.querySelectorAll('#audioSeg button').forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll('#audioSeg button').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    state.audio = b.dataset.audio;
+  };
+});
+$('question').addEventListener('input', (e) => {
+  state.question = e.target.value.toUpperCase().slice(0, 42) || 'DID YOU GUESS IT?';
+  e.target.value = state.question;
+  loadFrame();
+});
+
+/* ---------------- render ---------------- */
+$('go').onclick = async () => {
+  if (!state.a || !state.b) return;
+  $('err').classList.remove('show');
+  $('done').classList.remove('show');
+  $('prog').classList.add('show');
+  $('go').disabled = true;
+  state.job = 'running';
+  setProgress(0, 'starting render…');
+
+  try {
+    const r = await fetch('/api/render', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        a: state.a.name, b: state.b.name,
+        preset: state.preset, bg: state.bg, audio: state.audio,
+        question: state.question,
+      }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.message || d.error || 'render failed');
+    poll(d.id);
+  } catch (e) {
+    fail(e.message);
+  }
+};
+
+function poll(id) {
+  clearInterval(state.poll);
+  state.poll = setInterval(async () => {
+    const r = await fetch(`/api/render/${id}`);
+    const j = await r.json();
+    if (j.state === 'running') {
+      setProgress(j.progress, `rendering ${Math.round(j.progress * 100)}%`);
+      return;
+    }
+    clearInterval(state.poll);
+    if (j.state === 'done') succeed(j.result);
+    else fail(j.error || 'render failed');
+  }, 600);
+}
+function setProgress(p, text) {
+  $('fill').style.width = `${Math.round(p * 100)}%`;
+  $('progPct').textContent = `${Math.round(p * 100)}%`;
+  $('progText').textContent = text;
+}
+function succeed(res) {
+  state.job = null;
+  $('prog').classList.remove('show');
+  $('go').disabled = false;
+  $('done').classList.add('show');
+  $('doneMeta').textContent = `${res.preset} · ${res.frames} frames · ${(res.ms / 1000).toFixed(1)}s to render · ${res.sizeMB} MB`;
+  const a = $('dl');
+  a.href = res.url;
+  a.setAttribute('download', res.url.split('/').pop());
+  $('vid').src = res.url;
+  $('vid').style.display = 'block';
+  $('frame').style.display = 'none';
+  $('placeholder').style.display = 'none';
+}
+function fail(msg) {
+  state.job = null;
+  $('prog').classList.remove('show');
+  $('go').disabled = false;
+  $('err').textContent = msg;
+  $('err').classList.add('show');
+}
+
+/* ---------------- boot ---------------- */
+(async function boot() {
+  const h = await (await fetch('/api/health')).json();
+  $('statusText').textContent = h.data
+    ? `${h.data.matchCount.toLocaleString()} matches · ${h.data.seasonCount} seasons`
+    : 'data not ingested';
+  await loadTeams();
+  // a sensible opener
+  const a = state.teams.find((t) => t.name === 'Arsenal');
+  const b = state.teams.find((t) => t.name === 'Manchester City');
+  if (a) pick('A', a.name);
+  if (b) pick('B', b.name);
+})();
+</script>
+</body>
+</html>

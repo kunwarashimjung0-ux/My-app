@@ -1,0 +1,207 @@
+'use strict';
+/**
+ * Balls of Neon — server
+ *
+ * Serves the UI, the team/stat API, a live frame preview, and the renderer.
+ * Everything the browser needs is a relative URL, so it works unchanged
+ * behind a preview proxy.
+ */
+
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const crypto = require('crypto');
+
+const stats = require('./lib/stats');
+const R = require('./lib/render');
+const { club, shortDisplay, fromNickname } = require('./lib/clubs');
+const ffmpeg = require('./lib/ffmpeg');
+
+const TEMPLATES = {
+  'h2h-counter': require('./templates/h2h-counter'),
+};
+
+/** Resolve a user-supplied team string to a canonical name in the index. */
+function resolveTeam(input) {
+  const raw = String(input || '').trim();
+  if (!raw) return null;
+  const list = stats.teams();
+  const q = raw.toLowerCase();
+  const exact = list.find((t) => t.name.toLowerCase() === q);
+  if (exact) return exact.name;
+  const byShort = list.find((t) => shortDisplay(t.name).toLowerCase() === q);
+  if (byShort) return byShort.name;
+  const byCode = list.find((t) => club(t.name).short.toLowerCase() === q);
+  if (byCode) return byCode.name;
+  const nick = fromNickname(q);
+  if (nick && list.some((t) => t.name === nick)) return nick;
+  const partial = list.find((t) => t.name.toLowerCase().includes(q) || shortDisplay(t.name).toLowerCase().includes(q));
+  return partial ? partial.name : null;
+}
+
+const PORT = process.env.PORT || 3000;
+const app = express();
+app.use(express.json({ limit: '4mb' }));
+app.use(express.static(path.join(__dirname, 'public')));
+app.use('/media', express.static(R.OUT_DIR, { maxAge: '1h' }));
+
+/* ------------------------------------------------------------------ data */
+
+app.get('/api/health', (req, res) => {
+  let dataMeta = null;
+  try { dataMeta = stats.meta(); } catch (e) { /* ingest not run yet */ }
+  res.json({
+    ok: true,
+    ffmpeg: ffmpeg.version(),
+    data: dataMeta,
+    templates: Object.entries(TEMPLATES).map(([id, t]) => ({ id, ...t.META })),
+    presets: R.PRESETS,
+  });
+});
+
+app.get('/api/teams', (req, res) => {
+  const q = String(req.query.q || '').toLowerCase().trim();
+  let list = stats.teams();
+  if (q) list = list.filter((t) => t.name.toLowerCase().includes(q));
+  const out = list.slice(0, 200).map((t) => {
+    const c = club(t.name);
+    return {
+      name: t.name,
+      short: shortDisplay(t.name),
+      code: c.short,
+      c1: c.c1,
+      c2: c.c2,
+      first: t.first,
+      last: t.last,
+      matches: t.n,
+    };
+  });
+  res.json({ count: out.length, teams: out });
+});
+
+/** Preview payload: the computed stats for a matchup (no heavy chip list). */
+app.get('/api/h2h', (req, res) => {
+  const a = resolveTeam(req.query.a);
+  const b = resolveTeam(req.query.b);
+  if (!a || !b) return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
+  if (a === b) return res.status(400).json({ error: 'pick two different clubs' });
+  const full = stats.headToHead(a, b);
+  if (!full) {
+    return res.status(404).json({
+      error: 'no_meetings',
+      message: `${a} and ${b} have never met in the available data (2000-01 onward).`,
+    });
+  }
+  const { chips, series, ...rest } = full;
+  res.json({
+    ...rest,
+    aClub: club(full.a),
+    bClub: club(full.b),
+    previewChips: chips.slice(0, 10),
+    duration: TEMPLATES['h2h-counter'].duration(full),
+  });
+});
+
+/** A single frame as PNG — powers the scrubber preview. */
+app.get('/api/frame', async (req, res) => {
+  try {
+    const { a, b, t = '0', bg = 'midnight', template = 'h2h-counter', question } = req.query;
+    const tpl = TEMPLATES[template];
+    if (!tpl) return res.status(404).json({ error: 'unknown template' });
+    const ra = resolveTeam(a); const rb = resolveTeam(b);
+    if (!ra || !rb) return res.status(400).json({ error: 'unknown_team' });
+    const h = stats.headToHead(ra, rb);
+    if (!h) return res.status(404).json({ error: 'no_meetings' });
+    const dur = tpl.duration(h);
+    const tt = Math.max(0, Math.min(parseFloat(t) || 0, dur - 0.05));
+    const png = R.still(tpl, h, tt, 'standard', { bg, question });
+    res.set('Content-Type', 'image/png');
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.send(png);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+/* ---------------------------------------------------------------- render */
+
+const jobs = new Map();
+
+/** Start a render; returns a job id to poll. */
+app.post('/api/render', (req, res) => {
+  const {
+    a, b, preset = 'standard', bg = 'midnight', template = 'h2h-counter',
+    audio = 'lofi', question = 'DID YOU GUESS IT?', watermark = 'BALLS OF NEON',
+  } = req.body || {};
+
+  const tpl = TEMPLATES[template];
+  if (!tpl) return res.status(400).json({ error: 'unknown template' });
+  const ra = resolveTeam(a); const rb = resolveTeam(b);
+  if (!ra || !rb) return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
+
+  const h = stats.headToHead(ra, rb);
+  if (!h) return res.status(404).json({ error: 'no_meetings' });
+
+  const id = crypto.randomBytes(8).toString('hex');
+  const job = { id, state: 'running', progress: 0, started: Date.now(), a: ra, b: rb, preset };
+  jobs.set(id, job);
+
+  const audioPath = audio !== 'none'
+    ? path.join(__dirname, 'media', 'audio', `${audio}.mp3`)
+    : null;
+  const audioArg = audioPath && fs.existsSync(audioPath) ? { path: audioPath } : null;
+
+  R.render({
+    template: tpl,
+    stats: h,
+    preset,
+    bg,
+    audio: audioArg,
+    credits: { question, watermark },
+    onProgress: (p) => { job.progress = p; },
+  })
+    .then((r) => { Object.assign(job, { state: 'done', result: r }); })
+    .catch((e) => { Object.assign(job, { state: 'error', error: e.message }); });
+
+  res.json({ id });
+});
+
+app.get('/api/render/:id', (req, res) => {
+  const job = jobs.get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'unknown job' });
+  res.json(job);
+});
+
+/** Synchronous render for scripting / testing. */
+app.post('/api/render-sync', async (req, res) => {
+  try {
+    const { a, b, preset = 'draft', bg = 'midnight', template = 'h2h-counter', question } = req.body || {};
+    const tpl = TEMPLATES[template];
+    const h = stats.headToHead(String(a), String(b));
+    if (!tpl || !h) return res.status(400).json({ error: 'bad request' });
+    const r = await R.render({ template: tpl, stats: h, preset, bg, credits: { question } });
+    res.json(r);
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// generate the bundled music bed on first boot so a fresh clone just works
+(function ensureAudio() {
+  const bed = path.join(__dirname, 'media', 'audio', 'lofi.mp3');
+  if (fs.existsSync(bed)) return;
+  try {
+    console.log('[balls-of-neon] generating music bed…');
+    require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'scripts', 'make_audio.js')], { stdio: 'inherit' });
+  } catch (e) {
+    console.warn('[balls-of-neon] could not generate the music bed:', e.message);
+  }
+})();
+
+app.listen(PORT, '0.0.0.0', () => {
+  const meta = (() => { try { return stats.meta(); } catch { return null; } })();
+  console.log(`[balls-of-neon] listening on 0.0.0.0:${PORT}`);
+  console.log(`[balls-of-neon] ffmpeg: ${ffmpeg.version() || 'NOT FOUND'}`);
+  console.log(`[balls-of-neon] data: ${meta ? `${meta.matchCount} matches, ${meta.teamCount} teams` : 'NOT INGESTED — run npm run ingest'}`);
+});
