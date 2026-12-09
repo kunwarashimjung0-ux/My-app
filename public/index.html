@@ -101,6 +101,21 @@
     background:rgba(255,77,109,.10);border:1px solid rgba(255,77,109,.3);color:#ffc2cc;display:none}
   .warn.show{display:block}
 
+  /* ---------- video type ---------- */
+  .types{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .types button{
+    display:block;text-align:left;padding:14px 16px;border-radius:12px;cursor:pointer;
+    background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09);
+    color:#e9e7f5;font:inherit;transition:border-color .15s,background .15s;
+  }
+  .types button b{display:block;font-size:15px;font-weight:700;margin-bottom:3px}
+  .types button span{display:block;font-size:12px;color:#8e89a8;line-height:1.35}
+  .types button:hover{border-color:rgba(255,255,255,.2)}
+  .types button.on{border-color:var(--pink);background:rgba(255,43,209,.10)}
+  .types button.on span{color:#b9b3d0}
+  .pickers.one{grid-template-columns:1fr}
+  .pickers.one #pickerB,.pickers.one #vsDivider{display:none}
+
   /* ---------- options ---------- */
   .row{display:flex;gap:10px;flex-wrap:wrap}
   .seg{display:flex;gap:6px;background:rgba(255,255,255,.045);padding:5px;border-radius:13px;flex-wrap:wrap}
@@ -209,6 +224,18 @@
     <!-- ---------------- controls ---------------- -->
     <div>
       <div class="card">
+        <div class="label">Video type</div>
+        <div class="types" id="typeSeg">
+          <button data-template="h2h-counter" class="on">
+            <b>Head to head</b><span>Two clubs, every meeting</span>
+          </button>
+          <button data-template="club-journey">
+            <b>Club journey</b><span>One club, every season</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="card">
         <div class="label">Matchup</div>
         <div class="pickers">
           <div class="picker">
@@ -216,8 +243,8 @@
             <input id="teamA" placeholder="Team A — e.g. Arsenal" autocomplete="off" spellcheck="false" />
             <div class="results" id="resA"></div>
           </div>
-          <div class="vs">VS</div>
-          <div class="picker">
+          <div class="vs" id="vsDivider">VS</div>
+          <div class="picker" id="pickerB">
             <span class="chip" id="chipB" style="background:#6cabdd">MCI</span>
             <input id="teamB" placeholder="Team B — e.g. Man City" autocomplete="off" spellcheck="false" />
             <div class="results" id="resB"></div>
@@ -394,6 +421,7 @@ if (typeof window.fetch !== 'function') {
 
 const $ = (id) => document.getElementById(id);
 const state = {
+  template: 'h2h-counter', single: false,
   a: null, b: null, dur: 0, t: 0,
   bg: 'midnight', preset: 'standard', audio: 'lofi', question: 'DID YOU GUESS IT?',
   teams: [], foc: null, idx: 0, job: null, poll: null, hasResult: false,
@@ -627,15 +655,18 @@ function luminance(hex) {
 /* ---------------- main update ---------------- */
 let previewTimer = null;
 function update() {
-  const both = state.a && state.b;
-  $('go').disabled = !both || state.job === 'running';
-  if (!both) { $('summary').classList.remove('show'); return; }
-  if (state.a.name === state.b.name) {
+  // a single-club template only needs team A
+  const ready = state.a && (state.single || state.b);
+  $('go').disabled = !ready || state.job === 'running';
+  $('summary').classList.toggle('one', state.single);
+  if (!ready) { $('summary').classList.remove('show'); return; }
+  if (!state.single && state.a.name === state.b.name) {
     showWarn('Pick two different clubs.');
     return;
   }
   const playersQ = encodeURIComponent(JSON.stringify(playerList()));
-  fetch(`/api/h2h?a=${encodeURIComponent(state.a.name)}&b=${encodeURIComponent(state.b.name)}&players=${playersQ}`)
+  const bArg = state.single ? '' : `&b=${encodeURIComponent(state.b.name)}`;
+  fetch(`/api/preview?template=${state.template}&a=${encodeURIComponent(state.a.name)}${bArg}&players=${playersQ}`)
     .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
     .then(({ ok, d }) => {
       if (!ok) {
@@ -645,6 +676,15 @@ function update() {
       }
       $('warn').classList.remove('show');
       $('summary').classList.add('show');
+
+      if (d.input === 'single') {
+        renderJourneySummary(d);
+        state.dur = d.duration || 0;
+        $('scrub').max = state.dur;
+        state.t = Math.min(state.t, state.dur);
+        loadFrame();
+        return;
+      }
 
       const total = d.totalMatches || 1;
       $('sA').textContent = d.aWins;
@@ -680,6 +720,36 @@ function update() {
     })
     .catch(() => showWarn('Could not load stats.'));
 }
+/** Summary panel for a single-club video: the career at a glance. */
+function renderJourneySummary(d) {
+  const seasons = d.previewSeasons || [];
+  const last = seasons[seasons.length - 1] || {};
+  $('sA').textContent = d.titles;
+  $('sD').textContent = d.promotions;
+  $('sB').textContent = d.relegations;
+  $('nA').textContent = 'PL titles';
+  $('nB').textContent = 'relegations';
+  $('capA').textContent = `${d.aClub.short} crest`;
+
+  const total = Math.max(d.titles + d.promotions + d.relegations, 1);
+  $('barA').style.cssText = `width:${(d.titles / total) * 100}%;background:${d.aClub.c1}`;
+  $('barD').style.cssText = `width:${(d.promotions / total) * 100}%;background:#48f0a0`;
+  $('barB').style.cssText = `width:${(d.relegations / total) * 100}%;background:#ff3b5c`;
+
+  const facts = [
+    `${d.seasonCount} seasons`,
+    `${d.first} → ${d.last}`,
+    d.best ? `best ${d.best.pos}${suffix(d.best.pos)} (${d.best.season})` : null,
+    d.peakPts ? `${d.peakPts.pts} pts peak` : null,
+    `~${d.duration}s video`,
+  ].filter(Boolean);
+  $('facts').innerHTML = facts.map((f) => `<span class="fact">${f}</span>`).join('');
+}
+
+function suffix(p) {
+  return p === 1 ? 'st' : p === 2 ? 'nd' : p === 3 ? 'rd' : 'th';
+}
+
 function showWarn(msg) {
   $('warn').textContent = msg;
   $('warn').classList.add('show');
@@ -687,13 +757,15 @@ function showWarn(msg) {
 }
 
 function loadFrame() {
-  if (!state.a || !state.b || !state.dur) return;
+  if (!state.a || !state.dur) return;
+  if (!state.single && !state.b) return;
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => {
-    const url = `/api/frame?a=${encodeURIComponent(state.a.name)}&b=${encodeURIComponent(state.b.name)}` +
+    const bArg = state.single ? '' : `&b=${encodeURIComponent(state.b.name)}`;
+    const url = `/api/frame?template=${state.template}&a=${encodeURIComponent(state.a.name)}${bArg}` +
       `&t=${state.t.toFixed(2)}&bg=${state.bg}&question=${encodeURIComponent(state.question)}` +
       `&assets=${encodeURIComponent(JSON.stringify(assetMap()))}` +
-      `&players=${encodeURIComponent(JSON.stringify(playerList()))}`;
+      `&players=${encodeURIComponent(JSON.stringify(state.single ? [] : playerList()))}`;
     const img = $('frame');
     img.onload = () => {
       $('frame').style.display = 'block';
@@ -726,6 +798,29 @@ vidEl.addEventListener('timeupdate', () => {
   $('time').textContent = `${state.t.toFixed(1)} / ${state.dur.toFixed(0)}s`;
 });
 
+document.querySelectorAll('#typeSeg button').forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll('#typeSeg button').forEach((x) => x.classList.remove('on'));
+    b.classList.add('on');
+    state.template = b.dataset.template;
+    state.single = state.template === 'club-journey';
+    applyTemplateLayout();
+    state.t = 0;
+    $('done').classList.remove('show');
+    $('vid').style.display = 'none';
+    $('placeholder').style.display = '';
+    update();
+  };
+});
+
+/** Single-club types hide the second picker and the VS divider. */
+function applyTemplateLayout() {
+  const p = document.querySelector('.pickers');
+  if (p) p.classList.toggle('one', state.single);
+  const sb = $('summary');
+  if (sb) sb.classList.toggle('one', state.single);
+}
+
 document.querySelectorAll('#bgSeg button').forEach((b) => {
   b.onclick = () => {
     document.querySelectorAll('#bgSeg button').forEach((x) => x.classList.remove('on'));
@@ -756,7 +851,7 @@ $('question').addEventListener('input', (e) => {
 
 /* ---------------- render ---------------- */
 $('go').onclick = async () => {
-  if (!state.a || !state.b) return;
+  if (!state.a || (!state.single && !state.b)) return;
   $('err').classList.remove('show');
   $('done').classList.remove('show');
   $('prog').classList.add('show');
@@ -769,7 +864,9 @@ $('go').onclick = async () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        a: state.a.name, b: state.b.name,
+        a: state.a.name,
+        b: state.single ? null : state.b.name,
+        template: state.template,
         preset: state.preset, bg: state.bg, audio: state.audio,
         question: state.question, assets: assetMap(), players: playerList(),
       }),

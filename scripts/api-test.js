@@ -46,6 +46,35 @@ const check = (n, c, d = '') => {
   const frame = await fetch(`${BASE}/api/frame?a=Arsenal&b=Chelsea&t=5`);
   check('frame endpoint serves a PNG', frame.status === 200 && frame.headers.get('content-type') === 'image/png');
 
+  /* ---- club journey: a single-club template ---- */
+  const list = await (await fetch(`${BASE}/api/health`)).json();
+  const journey = (list.templates || []).find((x) => x.id === 'club-journey');
+  check('club-journey is registered as a single-club template',
+    !!journey && journey.input === 'single');
+
+  const jv = await (await fetch(`${BASE}/api/preview?template=club-journey&a=Leicester%20City`)).json();
+  check('club journey computes', jv.team === 'Leicester City' && jv.seasonCount >= 20,
+    `${jv.seasonCount} seasons`);
+  check('club journey previews only a slice of the seasons',
+    jv.previewSeasons.length <= 10, `${jv.previewSeasons.length} previewed`);
+  check('club journey finds the 2015-16 title', jv.titles === 1,
+    `${jv.titles} PL titles`);
+  check('club journey counts divisions honestly',
+    jv.promotions >= 1 && jv.relegations >= 2,
+    `prom ${jv.promotions} / rel ${jv.relegations}`);
+  check('club journey duration is derived', jv.duration > 10 && jv.duration < 90, `${jv.duration}s`);
+
+  const jvNoPair = await (await fetch(`${BASE}/api/preview?template=club-journey&a=Arsenal&b=Chelsea`)).json();
+  check('a single-club template ignores the second club',
+    jvNoPair.input === 'single' && jvNoPair.seasonCount > 0);
+
+  const jvBad = await (await fetch(`${BASE}/api/preview?template=club-journey&a=Nobody`)).json();
+  check('club journey rejects an unknown club', jvBad.error === 'unknown_team');
+
+  const jFrame = await fetch(`${BASE}/api/frame?template=club-journey&a=Leicester%20City&t=8`);
+  check('club journey renders a frame', jFrame.status === 200
+    && jFrame.headers.get('content-type') === 'image/png');
+
   const up = await fetch(`${BASE}/api/upload/crest`, {
     method: 'POST', headers: { 'content-type': 'image/png' },
     body: require('fs').readFileSync(require('path').join(__dirname, '..', 'analysis', 'testdata', 'crest.png')),

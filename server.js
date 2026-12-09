@@ -21,7 +21,22 @@ const ffmpeg = require('./lib/ffmpeg');
 
 const TEMPLATES = {
   'h2h-counter': require('./templates/h2h-counter'),
+  'club-journey': require('./templates/club-journey'),
 };
+
+/**
+ * A template declares how many clubs it needs via META.input:
+ *   'pair'   two clubs  -> stats.headToHead(a, b)
+ *   'single' one club   -> stats.clubJourney(a)
+ * Defaults to 'pair' so older templates keep working unchanged.
+ */
+const inputOf = (tpl) => (tpl.META && tpl.META.input) || 'pair';
+
+/** Build the stats bundle a template wants, or null if the pairing is empty. */
+function bundleFor(tpl, a, b) {
+  if (inputOf(tpl) === 'single') return stats.clubJourney(a);
+  return stats.headToHead(a, b);
+}
 
 /** Resolve a user-supplied team string to a canonical name in the index. */
 function resolveTeam(input) {
@@ -89,28 +104,53 @@ function playersFromQuery(req) {
   try { return req.query.players ? JSON.parse(req.query.players) : []; } catch { return []; }
 }
 
-/** Preview payload: the computed stats for a matchup (no heavy chip list). */
-app.get('/api/h2h', (req, res) => {
+/** Preview payload for any template. `a` is required; `b` only for pair templates. */
+function preview(req, res) {
+  const template = String(req.query.template || 'h2h-counter');
+  const tpl = TEMPLATES[template];
+  if (!tpl) return res.status(400).json({ error: 'unknown template' });
+
   const a = resolveTeam(req.query.a);
-  const b = resolveTeam(req.query.b);
-  if (!a || !b) return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
-  if (a === b) return res.status(400).json({ error: 'pick two different clubs' });
-  const full = stats.headToHead(a, b);
+  const pair = inputOf(tpl) !== 'single';
+  const b = pair ? resolveTeam(req.query.b) : null;
+  if (!a) return res.status(400).json({ error: 'unknown_team', message: 'Could not find that club.' });
+  if (pair && !b) return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
+  if (pair && a === b) return res.status(400).json({ error: 'pick two different clubs' });
+
+  const full = bundleFor(tpl, a, b);
   if (!full) {
     return res.status(404).json({
       error: 'no_meetings',
       message: `${a} and ${b} have never met in the available data (2000-01 onward).`,
     });
   }
+  if (inputOf(tpl) === 'single') {
+    const { seasons, ...rest } = full;
+    return res.json({
+      template,
+      input: 'single',
+      ...rest,
+      seasonCount: seasons.length,
+      aClub: club(full.team),
+      previewSeasons: seasons.slice(0, 10),
+      duration: tpl.duration(full, {}),
+    });
+  }
+
   const { chips, series, ...rest } = full;
   res.json({
+    template,
+    input: 'pair',
     ...rest,
     aClub: club(full.a),
     bClub: club(full.b),
     previewChips: chips.slice(0, 10),
-    duration: TEMPLATES['h2h-counter'].duration(full, { features: playersFromQuery(req) }),
+    duration: tpl.duration(full, { features: playersFromQuery(req) }),
   });
-});
+}
+
+app.get('/api/preview', preview);
+app.get('/api/h2h', preview);   // kept for older clients
 
 /** A single frame as PNG — powers the scrubber preview. */
 app.get('/api/frame', async (req, res) => {
@@ -121,11 +161,12 @@ app.get('/api/frame', async (req, res) => {
     try { if (req.query.players) players = JSON.parse(req.query.players); } catch { /* ignore */ }
     const tpl = TEMPLATES[template];
     if (!tpl) return res.status(404).json({ error: 'unknown template' });
-    const ra = resolveTeam(a); const rb = resolveTeam(b);
-    if (!ra || !rb) return res.status(400).json({ error: 'unknown_team' });
-    const h = stats.headToHead(ra, rb);
+    const pair = inputOf(tpl) !== 'single';
+    const ra = resolveTeam(a); const rb = pair ? resolveTeam(b) : null;
+    if (!ra || (pair && !rb)) return res.status(400).json({ error: 'unknown_team' });
+    const h = bundleFor(tpl, ra, rb);
     if (!h) return res.status(404).json({ error: 'no_meetings' });
-    const dur = tpl.duration(h, { features: players });
+    const dur = tpl.duration(h, { features: pair ? players : [] });
     const tt = Math.max(0, Math.min(parseFloat(t) || 0, dur - 0.05));
     const png = await R.stillWithAssets(tpl, h, tt, 'standard', { bg, question, assets, features: players });
     res.set('Content-Type', 'image/png');
@@ -179,14 +220,17 @@ app.post('/api/render', (req, res) => {
 
   const tpl = TEMPLATES[template];
   if (!tpl) return res.status(400).json({ error: 'unknown template' });
-  const ra = resolveTeam(a); const rb = resolveTeam(b);
-  if (!ra || !rb) return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
+  const pair = inputOf(tpl) !== 'single';
+  const ra = resolveTeam(a); const rb = pair ? resolveTeam(b) : null;
+  if (!ra || (pair && !rb)) {
+    return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
+  }
 
-  const h = stats.headToHead(ra, rb);
+  const h = bundleFor(tpl, ra, rb);
   if (!h) return res.status(404).json({ error: 'no_meetings' });
 
   const id = crypto.randomBytes(8).toString('hex');
-  const job = { id, state: 'running', progress: 0, started: Date.now(), a: ra, b: rb, preset };
+  const job = { id, state: 'running', progress: 0, started: Date.now(), a: ra, b: rb || null, template, preset };
   jobs.set(id, job);
 
   const audioPath = audio !== 'none'
@@ -201,7 +245,7 @@ app.post('/api/render', (req, res) => {
     bg,
     audio: audioArg,
     assets,
-    credits: { question, watermark, features: Array.isArray(players) ? players : [] },
+    credits: { question, watermark, features: pair && Array.isArray(players) ? players : [] },
     onProgress: (p) => { job.progress = p; },
   })
     .then((r) => { Object.assign(job, { state: 'done', result: r }); })
@@ -221,8 +265,12 @@ app.post('/api/render-sync', async (req, res) => {
   try {
     const { a, b, preset = 'draft', bg = 'midnight', template = 'h2h-counter', question } = req.body || {};
     const tpl = TEMPLATES[template];
-    const h = stats.headToHead(String(a), String(b));
-    if (!tpl || !h) return res.status(400).json({ error: 'bad request' });
+    if (!tpl) return res.status(400).json({ error: 'bad request' });
+    const pair = inputOf(tpl) !== 'single';
+    const ra = resolveTeam(a); const rb = pair ? resolveTeam(b) : null;
+    if (!ra || (pair && !rb)) return res.status(400).json({ error: 'bad request' });
+    const h = bundleFor(tpl, ra, rb);
+    if (!h) return res.status(400).json({ error: 'bad request' });
     const r = await R.render({ template: tpl, stats: h, preset, bg, credits: { question } });
     res.json(r);
   } catch (e) {

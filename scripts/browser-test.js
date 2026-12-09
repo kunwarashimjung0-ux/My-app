@@ -216,6 +216,42 @@ async function waitFor(fn, label, timeout = 15000) {
     $('warn').textContent);
   check('an impossible fixture disables rendering', $('go').disabled === true);
 
+  // ------------------------------------------------------------ club journey
+  // switch to the single-club video type
+  const journeyBtn = doc.querySelector('#typeSeg button[data-template="club-journey"]');
+  check('a second video type is offered', !!journeyBtn);
+  journeyBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(80);
+  // the picker grid collapses to one column; #pickerB stays in the DOM but is
+  // hidden by the .one rule, so assert on the class that drives the layout
+  check('choosing a single-club type hides the second picker',
+    doc.querySelector('.pickers').classList.contains('one'));
+
+  // one club is enough for this type
+  await typeInto($('teamA'), 'Leicester');
+  const lOpt = Array.from($('resA').querySelectorAll('.opt')).find((o) => o.dataset.name === 'Leicester City');
+  if (lOpt) lOpt.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(900);
+
+  check('a single club is enough to preview', $('summary').classList.contains('show'),
+    $('warn').textContent);
+  check('the journey summary counts titles', $('sA').textContent === '1', $('sA').textContent);
+  check('the journey summary counts relegations', $('sB').textContent === '2', $('sB').textContent);
+  check('the journey facts name the best finish',
+    /best 1st \(2013-14\)/.test($('facts').textContent), $('facts').textContent);
+  check('a single club enables rendering', $('go').disabled === false);
+
+  const jFrame = await fetch(`${BASE}/api/frame?template=club-journey&a=Leicester%20City&t=4`);
+  check('the journey frame endpoint renders', jFrame.status === 200
+    && jFrame.headers.get('content-type') === 'image/png');
+
+  // back to head-to-head: the second picker must come back
+  doc.querySelector('#typeSeg button[data-template="h2h-counter"]')
+    .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(60);
+  check('switching back restores the two-club layout',
+    !doc.querySelector('.pickers').classList.contains('one'));
+
   // ---------------------------------------------------------------- teardown
   dom.window.close();
 

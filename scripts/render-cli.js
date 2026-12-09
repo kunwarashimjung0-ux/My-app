@@ -30,22 +30,35 @@ function resolve(input) {
 }
 
 (async () => {
+  const TEMPLATES = {
+    'h2h-counter': require('../templates/h2h-counter'),
+    'club-journey': require('../templates/club-journey'),
+  };
+  const templateId = arg('--template', 'h2h-counter');
+  const template = TEMPLATES[templateId];
+  if (!template) {
+    console.error(`Unknown template "${templateId}". Try: ${Object.keys(TEMPLATES).join(', ')}`);
+    process.exit(1);
+  }
+  const single = (template.META && template.META.input) === 'single';
+
   const rawA = process.argv[2];
-  const rawB = process.argv[3];
+  const rawB = single ? null : process.argv[3];
   const a = resolve(rawA);
-  const b = resolve(rawB);
-  if (!a || !b) {
+  const b = single ? null : resolve(rawB);
+  if (!a || (!single && !b)) {
     console.error(`Could not resolve: ${!a ? rawA : rawB}`);
     process.exit(1);
   }
 
-  const h = stats.headToHead(a, b);
+  // one club -> the journey bundle; two -> the head-to-head bundle
+  const h = single ? stats.clubJourney(a) : stats.headToHead(a, b);
   if (!h) {
-    console.error(`No meetings between ${a} and ${b} in the available data.`);
+    console.error(single
+      ? `No seasons for ${a} in the available data.`
+      : `No meetings between ${a} and ${b} in the available data.`);
     process.exit(1);
   }
-
-  const template = require('../templates/h2h-counter');
   const preset = arg('--preset', 'standard');
   const bg = arg('--bg', 'midnight');
   const audioName = arg('--audio', 'lofi');
