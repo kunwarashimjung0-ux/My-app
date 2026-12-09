@@ -28,18 +28,14 @@ const META = {
 };
 
 const G = {
-  crestY: 118, crestR: 54,
-  titleY: 236, titleY2: 312, subY: 362,
-  cardsY: 434, cardH: 236, cardW: 232, cardGap: 26,
-  headY: 708,
-  chipsTop: 742, chipsBottom: 1382, rowH: 62, colW: 288, gapX: 20,
-  statsY: 1420, statsH: 128,
-  footY: 1596,
+  crestY: 96, crestR: 46,
+  titleY: 196, titleY2: 262, subY: 306,
+  cardsY: 352, cardH: 190, cardW: 232, cardGap: 26,
+  headY: 578,
+  chipsTop: 606, chipsBottom: 1506, trayRows: 8, colW: 284, gapX: 26,
+  statsY: 1530, statsH: 118,
+  footY: 1672,
 };
-
-function streamSeconds(n) {
-  return Math.min(Math.max(n * 0.5, 12), 42);
-}
 
 function timing(stats, opts = {}) {
   const n = stats.totalMatches;
@@ -47,13 +43,28 @@ function timing(stats, opts = {}) {
   // optional "player spotlight" beat, only when a picture was uploaded
   const features = opts.features || [];
   const spot = features.length ? 2.6 : 0;
-  const streamStart = intro + 0.85 + spot;
-  const stream = streamSeconds(n);
-  const statsStart = streamStart + stream;
+
+  const span = arrivalSpan(n);
+  // how many scorelines land in each column — drives both the travel time and
+  // the length of the drain that follows the last arrival
+  const counts = [0, 0, 0];
+  for (const c of stats.chips) counts[c.result === 'a' ? 0 : c.result === 'd' ? 1 : 2]++;
+  const travel = travelTime(n, Math.max(...counts));
+  const streamArrive0 = intro + 0.85 + spot;
+  const streamArriveEnd = streamArrive0 + span;
+
+  // the flush of the longest column, plus the climb out
+  const flushLen = Math.max(...counts) * CHIP_FLUSH + travel + 0.2;
+  const streamEnd = streamArriveEnd + flushLen;
+  const statsStart = streamEnd + 0.05;
   const endStart = statsStart + 1.9;
+
   return {
     total: Math.ceil(endStart + (features.length ? 7.6 : 7.2)),
-    intro, streamStart, streamEnd: streamStart + stream, statsStart, endStart,
+    intro, span, travel, flushLen,
+    streamArrive0, streamArriveEnd,
+    streamStart: streamArrive0,   // kept for compatibility
+    streamEnd, statsStart, endStart,
     spotStart: intro + 0.5, spotEnd: intro + 0.85 + spot, features,
   };
 }
@@ -76,9 +87,138 @@ function fitText(ctx, text, weight, size, maxWidth, family) {
 /** Display name for headlines — explicit map, never a fragile regex. */
 const shortName = shortDisplay;
 
-function chipsVisible(t, tm, n) {
-  if (t < tm.streamStart) return 0;
-  return Math.floor(T.clamp((t - tm.streamStart) / (tm.streamEnd - tm.streamStart)) * n);
+/* ------------------------------------------------ the chip conveyor */
+
+/**
+ * Scorelines ride a conveyor: each enters at the bottom edge, climbs the tray
+ * over `travel` seconds, fades as it reaches the lip, and is gone. The instant a
+ * scoreline is swallowed the column's tally goes up by one — that is the whole
+ * illusion, and the tally is counted per scoreline so it always lands on the
+ * true record.
+ *
+ * Geometry note. Steady-state occupancy of a column is
+ *     travel * count / span
+ * so a tray that is always visibly full needs a very long travel — by which
+ * point the chips crawl so slowly they read as static. Since the point of this
+ * is visible motion, travel is kept short (about 1.8s for a full 48-game
+ * stream, which peaks at the tray height) and the tray thins out as each
+ * column's real scorelines run out. That thinning is itself the tell that the
+ * stream is finishing.
+ */
+const CHIP_SWALLOW = 0.5;    // seconds of fade as a scoreline dies at the lip
+const CHIP_FLUSH = 0.115;    // spacing once the real scorelines run out
+
+/** How long the scorelines take to all arrive. Longer lists, longer stream. */
+function arrivalSpan(n) {
+  return Math.min(Math.max(n * 0.26, 6), 16);
+}
+
+/** Seconds for one scoreline to climb the whole tray. */
+function travelTime(n, longest = n) {
+  // occupancy of the busiest column at steady state = travel * longest / span.
+  // Solving for a full tray gives travel = rows * span / longest; 5.0-6.2s for a
+  // 48-game stream. Clamped so very small fixtures don't crawl forever.
+  const span = arrivalSpan(n);
+  return Math.min(Math.max((G.trayRows * span) / Math.max(longest, 1), 1.2), 6.4);
+}
+
+/**
+ * Rows in the tray. Must stay below the shortest column's length or that column
+ * fits entirely and its tally reads 0 for the whole video.
+ */
+function trayRows(stats) {
+  const counts = [0, 0, 0];
+  for (const c of stats.chips) counts[c.result === 'a' ? 0 : c.result === 'd' ? 1 : 2]++;
+  return Math.max(4, Math.min(Math.min(...counts), G.trayRows));
+}
+
+/**
+ * Arrival schedule per column. Real scorelines arrive across `span`; after that
+ * every column gets one extra arrival per scoreline it holds, so the tray can
+ * actually drain and the tallies reach the true record.
+ */
+function chipTimeline(stats, tm) {
+  const rows = trayRows(stats);
+  const n = stats.totalMatches;
+  const cols = [[], [], []];
+  const colOf = new Array(n);
+  const slotOf = new Array(n);
+  const counts = [0, 0, 0];
+
+  // Arrivals are spread evenly PER COLUMN, not by list position. Using the
+  // global index bunches each column's scorelines into whatever stretch of the
+  // list they happen to occupy — which made one column stack ten deep while
+  // another sat nearly empty.
+  for (let i = 0; i < n; i++) {
+    const r = stats.chips[i].result;
+    const c = r === 'a' ? 0 : r === 'd' ? 1 : 2;
+    colOf[i] = c;
+    slotOf[i] = counts[c];
+    counts[c]++;
+  }
+  for (let c = 0; c < 3; c++) {
+    for (let k = 0; k < counts[c]; k++) {
+      // (k + 0.5)/count keeps the first scoreline from popping on frame one
+      cols[c].push(tm.streamArrive0 + ((k + 0.5) / Math.max(counts[c], 1)) * tm.span);
+    }
+  }
+
+  // Per-column flush. Each column continues at a quicker cadence from its OWN
+  // last real scoreline, so a short column empties early instead of sitting
+  // frozen while the long one is still filling.
+  for (let c = 0; c < 3; c++) {
+    if (!cols[c].length) continue;
+    const last = cols[c][cols[c].length - 1];
+    for (let k = 0; k < counts[c]; k++) cols[c].push(last + CHIP_FLUSH * (k + 1));
+  }
+
+  return { cols, colOf, slotOf, counts, rows, travel: tm.travel };
+}
+
+/** How far a scoreline has climbed, in rows (0 = at the bottom, rows = gone). */
+function riseOf(arrivals, slot, t, travel, rows) {
+  const age = t - arrivals[slot];
+  if (age <= 0) return 0;
+  return Math.min((age / travel) * rows, rows);
+}
+
+/**
+ * A column's tally at time t, plus when it last changed. Counted per scoreline
+ * (a scoreline is counted once it has climbed the full tray), so it converges
+ * exactly on the true record instead of overshooting.
+ */
+function tallyOf(arrivals, t, travel, real) {
+  // `real` is how many of this column's arrivals are actual scorelines; the rest
+  // are flush pushes that exist only to clear the tray. Counting those would
+  // push the tally past the true record (31 wins out of 18), so they are ignored.
+  let value = 0;
+  let changedAt = -10;
+  const upto = Math.min(real, arrivals.length);
+  for (let k = 0; k < upto; k++) {
+    if (t >= arrivals[k] + travel) {
+      value++;
+      changedAt = arrivals[k] + travel;
+    } else break;
+  }
+  return { value, changedAt };
+}
+
+/** 0..1 — how brightly the rail is lit by a scoreline dying in it. */
+function railPulse(t, arrivals, travel, rows) {
+  let p = 0;
+  for (let k = arrivals.length - 1; k >= 0; k--) {
+    const d = t - (arrivals[k] + travel);
+    if (d < 0) continue;
+    if (d > CHIP_SWALLOW) break;
+    p = Math.max(p, Math.sin((d / CHIP_SWALLOW) * Math.PI));
+  }
+  return p;
+}
+
+/** rgba() from a hex colour. */
+function rgba(hex, a) {
+  const [r, g, b] = D.hexToRgb(hex);
+  return `rgba(${r},${g},${b},${a})`;
 }
 
 /* ------------------------------------------------------------ background */
@@ -108,10 +248,9 @@ function background(ctx, t, name) {
 function drawLive(ctx, t, stats, A, B, tm, assets = {}) {
   const crestA = assets.crestA || null;
   const crestB = assets.crestB || null;
-  const shown = chipsVisible(t, tm, stats.totalMatches);
-  const idx = Math.max(0, shown - 1);
-  const cur = stats.series[idx] || { aWins: 0, draws: 0, bWins: 0 };
-  const changedAt = tm.streamStart + (Math.max(0, shown - 1) / stats.totalMatches) * (tm.streamEnd - tm.streamStart);
+  const tl = chipTimeline(stats, tm);
+  // the tallies are the conveyor's output, not a separate counter
+  const tallies = [0, 1, 2].map((c) => tallyOf(tl.cols[c], t, tl.travel, tl.counts[c]));
 
   /* --- crests + VS --- */
   const crestP = T.win(t, 0.05, 0.8);
@@ -148,14 +287,13 @@ function drawLive(ctx, t, stats, A, B, tm, assets = {}) {
 
   D.withFade(ctx, T.win(t, 0.8, 1.4), 0, () => {
     ctx.textAlign = 'center';
-    ctx.font = `600 27px ${T.FONT.semi}`;
+    ctx.font = `600 30px ${T.FONT.semi}`;
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
     ctx.fillText(`${stats.totalMatches} MEETINGS · ${stats.dataWindow}`, T.W / 2, G.subY);
   });
 
-  /* --- counters --- */
-  const cr = [A, { short: null }, B];
-  const values = [cur.aWins, cur.draws, cur.bWins];
+  /* --- counters: fed by the conveyor, so they tick when a chip is swallowed --- */
+  const values = tallies.map((x) => x.value);
   const colours = [A.c1, T.BASE.draw, B.c1];
   const labels = [`${A.short} WINS`, 'DRAWS', `${B.short} WINS`];
   const x0 = (T.W - (G.cardW * 3 + G.cardGap * 2)) / 2;
@@ -167,19 +305,23 @@ function drawLive(ctx, t, stats, A, B, tm, assets = {}) {
     const ap = T.win(t, cardAt + i * 0.1, cardAt + 0.5 + i * 0.1);
     if (ap <= 0) continue;
     D.withFade(ctx, T.easeOut(ap), T.lerp(46, 0, T.easeOut(ap)), () => {
+      // a tally that is about to receive a chip glows a little hotter
+      const live = tallies[i];
+      const sinceChange = t - live.changedAt;
+      const heat = sinceChange < 0.4 ? 1 - sinceChange / 0.4 : 0;
       D.card(ctx, x, G.cardsY, G.cardW, G.cardH, {
         radius: 22,
         fill: 'rgba(255,255,255,0.055)',
         stroke: 'rgba(255,255,255,0.15)',
-        glowColour: colours[i], glowSize: 26, glowStrength: 0.6,
+        glowColour: colours[i], glowSize: 26 + heat * 22, glowStrength: 0.6 + heat * 0.35,
       });
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.font = `700 23px ${T.FONT.bold}`;
       ctx.fillStyle = 'rgba(255,255,255,0.55)';
-      ctx.fillText(labels[i], x + G.cardW / 2, G.cardsY + 52);
-      D.counter(ctx, x + G.cardW / 2, G.cardsY + 112, values[i], {
-        size: 92, colour: '#ffffff', t, changedAt,
+      ctx.fillText(labels[i], x + G.cardW / 2, G.cardsY + 42);
+      D.counterRise(ctx, x + G.cardW / 2, G.cardsY + 98, values[i], {
+        size: 92, colour: '#ffffff', t, changedAt: live.changedAt,
       });
     });
   }
@@ -196,8 +338,8 @@ function drawLive(ctx, t, stats, A, B, tm, assets = {}) {
     }
   });
 
-  /* --- chip stream --- */
-  drawChips(ctx, t, tm, stats, A, B, shown, chipsX0);
+  /* --- chip conveyor: rise one row, dissolve into the rail, bump the tally --- */
+  drawChips(ctx, t, tm, stats, A, B, tl, chipsX0);
 
   /* --- biggest wins --- */
   drawBiggestWins(ctx, t, tm, stats, A, B);
@@ -269,68 +411,111 @@ function drawSpotlight(ctx, t, tm, stats, A, B, assets) {
   });
 }
 
-function drawChips(ctx, t, tm, stats, A, B, shown, x0) {
-  const { chipsTop, chipsBottom, rowH, colW, gapX } = G;
-  const rowsFit = Math.max(1, Math.floor((chipsBottom - chipsTop) / rowH));
+function drawChips(ctx, t, tm, stats, A, B, tl, x0) {
+  const { chipsTop, chipsBottom, colW, gapX } = G;
+  const rows = tl.rows;
+  const travel = tl.travel;
+  const rowH = (chipsBottom - chipsTop) / rows;
+  const chipH = rowH - 14;
+  const accents = [A.c1, T.BASE.draw, B.c1];
 
-  // assign columns, tracking a scrolling offset per column
-  const colCount = [0, 0, 0];
-  const place = new Array(shown);
-  for (let i = 0; i < shown; i++) {
+  // The rail sits just above the top row, aligned with the counters, so a
+  // swallowed scoreline reads as dropping straight into its team's tally.
+  const topY = chipsTop - 2;
+  // rise = rows -> centre on the lip; rise = 0 -> centre on the bottom edge
+  const yOf = (rise) => chipsTop + (rows - rise) * rowH;
+
+  /* --- scorelines climbing the conveyor --- */
+  for (let i = 0; i < stats.totalMatches; i++) {
     const c = stats.chips[i];
-    const col = c.result === 'a' ? 0 : c.result === 'd' ? 1 : 2;
-    place[i] = { col, slot: colCount[col]++ };
-  }
-  const scroll = colCount.map((n) => Math.max(0, n - rowsFit));
+    const col = tl.colOf[i];
+    const arrivals = tl.cols[col];
+    const rise = riseOf(arrivals, tl.slotOf[i], t, travel, rows);
+    if (rise <= 0) continue;
 
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, chipsTop - 8, T.W, chipsBottom - chipsTop + 16);
-  ctx.clip();
+    const y = yOf(rise);
 
-  for (let i = 0; i < shown; i++) {
-    const c = stats.chips[i];
-    const { col, slot } = place[i];
-    const local = slot - scroll[col];
-    if (local < 0) continue;
-
-    const enterT = tm.streamStart + (i / stats.totalMatches) * (tm.streamEnd - tm.streamStart);
-    const k = T.easeOut(T.clamp((t - enterT) / 0.24));
-    if (k <= 0) continue;
+    // birth: fade in over the first fifth of a row
+    let alpha = T.easeOut(T.clamp(rise / 0.2));
+    // death at the lip: the last 0.7 row fades, shrinks and brightens
+    let glow = 0, scale = 1, squash = 1;
+    const past = rise - (rows - 0.7);
+    if (past > 0) {
+      const q = T.clamp(past / 0.7);
+      alpha *= Math.pow(1 - q, 1.25);
+      glow = q;
+      scale = 1 - 0.24 * q;
+      squash = 1 - 0.24 * q;
+    }
+    if (alpha <= 0.004) continue;
 
     const x = x0 + col * (colW + gapX);
-    const y = chipsTop + local * rowH;
-    const accent = c.result === 'a' ? A.c1 : c.result === 'd' ? T.BASE.draw : B.c1;
-    const fresh = T.clamp(1 - Math.abs(local - (rowsFit - 1)) / 2);
+    const accent = accents[col];
+    const hot = T.clamp(1 - Math.abs(rise - 0.4) / 1.8);
 
     ctx.save();
-    ctx.globalAlpha = k;
-    ctx.translate(0, (1 - k) * 22);
+    ctx.globalAlpha = alpha;
+    ctx.translate(x + colW / 2, y + chipH / 2);
+    ctx.scale(scale, scale * squash);
+    ctx.translate(-(x + colW / 2), -(y + chipH / 2));
 
-    D.card(ctx, x, y, colW, rowH - 10, {
-      radius: 13,
-      fill: `rgba(255,255,255,${0.05 + 0.05 * fresh})`,
-      stroke: 'rgba(255,255,255,0.10)',
-      lineWidth: 1.5,
+    D.card(ctx, x, y, colW, chipH, {
+      radius: 15,
+      fill: `rgba(255,255,255,${0.055 + 0.04 * hot + 0.26 * glow})`,
+      stroke: rgba(accent, 0.12 + 0.5 * glow),
+      lineWidth: 1.5 + glow,
     });
     ctx.fillStyle = accent;
-    D.roundRect(ctx, x + 2, y + 2, 6, rowH - 14, 3);
+    D.roundRect(ctx, x + 2, y + 2, 8, chipH - 4, 4);
     ctx.fill();
 
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.font = `800 31px ${T.FONT.xbold}`;
+    ctx.font = `800 44px ${T.FONT.xbold}`;
     ctx.fillStyle = '#ffffff';
-    ctx.fillText(c.label, x + 24, y + (rowH - 10) / 2 + 1);
+    ctx.fillText(c.label, x + 30, y + chipH / 2 + 1);
 
     ctx.textAlign = 'right';
-    ctx.font = `600 24px ${T.FONT.semi}`;
-    ctx.fillStyle = 'rgba(255,255,255,0.45)';
-    ctx.fillText(String(c.year), x + colW - 18, y + (rowH - 10) / 2 + 1);
+    ctx.font = `600 29px ${T.FONT.semi}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.46)';
+    ctx.fillText(String(c.year), x + colW - 20, y + chipH / 2 + 1);
 
     ctx.restore();
   }
-  ctx.restore();
+
+  /* --- the rail, drawn last so scorelines slide behind its lip --- */
+  accents.forEach((colour, i) => {
+    const x = x0 + i * (colW + gapX);
+    const lit = railPulse(t, tl.cols[i], travel, rows);
+    ctx.save();
+
+    // opaque only in the last few pixels: that hard edge is what a scoreline
+    // disappears behind, and it keeps the row above it looking empty
+    const g = ctx.createLinearGradient(0, topY - 8, 0, topY + 1);
+    g.addColorStop(0, 'rgba(7,6,16,0)');
+    g.addColorStop(0.55, 'rgba(9,7,20,0.9)');
+    g.addColorStop(1, 'rgba(9,7,20,0.98)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x - 5, topY - 9, colW + 10, 10);
+
+    // the slot: a shallow trough, colour-matched to its column
+    D.roundRect(ctx, x, topY - 11, colW, 13, 6.5);
+    ctx.fillStyle = 'rgba(8,6,18,0.94)';
+    ctx.fill();
+    ctx.strokeStyle = rgba(colour, 0.2 + 0.62 * lit);
+    ctx.lineWidth = 1.6 + lit * 1.5;
+    D.roundRect(ctx, x, topY - 11, colW, 13, 6.5);
+    ctx.stroke();
+
+    if (lit > 0.02) {
+      const lg = ctx.createRadialGradient(x + colW / 2, topY, 0, x + colW / 2, topY, colW * 0.72);
+      lg.addColorStop(0, rgba(colour, 0.42 * lit));
+      lg.addColorStop(1, rgba(colour, 0));
+      ctx.fillStyle = lg;
+      ctx.fillRect(x - colW * 0.3, topY - 46, colW * 1.6, 92);
+    }
+    ctx.restore();
+  });
 }
 
 function drawBiggestWins(ctx, t, tm, stats, A, B) {
