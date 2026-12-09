@@ -103,6 +103,7 @@
 
   /* ---------- video type ---------- */
   .types{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .types button[data-template="alltime-race"]{grid-column:1 / -1}
   .types button{
     display:block;text-align:left;padding:14px 16px;border-radius:12px;cursor:pointer;
     background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09);
@@ -232,11 +233,14 @@
           <button data-template="club-journey">
             <b>Club journey</b><span>One club, every season</span>
           </button>
+          <button data-template="alltime-race">
+            <b>All-time race</b><span>Every club, 25 seasons</span>
+          </button>
         </div>
       </div>
 
-      <div class="card">
-        <div class="label">Matchup</div>
+      <div class="card" id="matchupCard">
+        <div class="label" id="matchupLabel">Matchup</div>
         <div class="pickers">
           <div class="picker">
             <span class="chip" id="chipA" style="background:#ff2b4e">ARS</span>
@@ -421,7 +425,7 @@ if (typeof window.fetch !== 'function') {
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  template: 'h2h-counter', single: false,
+  template: 'h2h-counter', single: false, none: false,
   a: null, b: null, dur: 0, t: 0,
   bg: 'midnight', preset: 'standard', audio: 'lofi', question: 'DID YOU GUESS IT?',
   teams: [], foc: null, idx: 0, job: null, poll: null, hasResult: false,
@@ -655,6 +659,7 @@ function luminance(hex) {
 /* ---------------- main update ---------------- */
 let previewTimer = null;
 function update() {
+  if (state.none) { updateLeagueWide(); return; }
   // a single-club template only needs team A
   const ready = state.a && (state.single || state.b);
   $('go').disabled = !ready || state.job === 'running';
@@ -720,6 +725,47 @@ function update() {
     })
     .catch(() => showWarn('Could not load stats.'));
 }
+/** The league-wide type has no fixture, so it previews on its own terms. */
+function updateLeagueWide() {
+  $('go').disabled = state.job === 'running';
+  $('summary').classList.toggle('one', true);
+  fetch('/api/preview?template=alltime-race')
+    .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
+    .then(({ ok, d }) => {
+      if (!ok) { $('summary').classList.remove('show'); showWarn('Could not load the table.'); return; }
+      $('warn').classList.remove('show');
+      $('summary').classList.add('show');
+
+      const top = d.top || [];
+      $('sA').textContent = top[0] ? top[0].pts : '–';
+      $('sD').textContent = top[2] ? top[2].pts : '–';
+      $('sB').textContent = top[1] ? top[1].pts : '–';
+      $('nA').textContent = top[0] ? top[0].team.split(' ').pop() : '';
+      $('nB').textContent = top[1] ? top[1].team.split(' ').pop() : '';
+      $('capA').textContent = '';
+
+      const max = (top[0] && top[0].pts) || 1;
+      const bar = (t) => `width:${((t.pts / max) * 100).toFixed(0)}%;background:${(t.c1 || '#8b7bff')}`;
+      $('barA').style.cssText = top[0] ? bar(top[0]) : 'width:0';
+      $('barD').style.cssText = top[2] ? bar(top[2]) : 'width:0';
+      $('barB').style.cssText = top[1] ? bar(top[1]) : 'width:0';
+
+      const facts = [
+        `${d.teamCount} clubs`,
+        `${d.seasons.length} seasons`,
+        `${d.first} → ${d.last}`,
+        `~${d.duration}s video`,
+      ];
+      $('facts').innerHTML = facts.map((f) => `<span class="fact">${f}</span>`).join('');
+
+      state.dur = d.duration || 0;
+      $('scrub').max = state.dur;
+      state.t = Math.min(state.t, state.dur);
+      loadFrame();
+    })
+    .catch(() => showWarn('Could not load the table.'));
+}
+
 /** Summary panel for a single-club video: the career at a glance. */
 function renderJourneySummary(d) {
   const seasons = d.previewSeasons || [];
@@ -757,15 +803,16 @@ function showWarn(msg) {
 }
 
 function loadFrame() {
-  if (!state.a || !state.dur) return;
-  if (!state.single && !state.b) return;
+  if (!state.dur) return;
+  if (!state.none && (!state.a || (!state.single && !state.b))) return;
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => {
-    const bArg = state.single ? '' : `&b=${encodeURIComponent(state.b.name)}`;
-    const url = `/api/frame?template=${state.template}&a=${encodeURIComponent(state.a.name)}${bArg}` +
+    const aArg = state.none ? '' : `&a=${encodeURIComponent(state.a.name)}`;
+    const bArg = (state.single || state.none) ? '' : `&b=${encodeURIComponent(state.b.name)}`;
+    const url = `/api/frame?template=${state.template}${aArg}${bArg}` +
       `&t=${state.t.toFixed(2)}&bg=${state.bg}&question=${encodeURIComponent(state.question)}` +
       `&assets=${encodeURIComponent(JSON.stringify(assetMap()))}` +
-      `&players=${encodeURIComponent(JSON.stringify(state.single ? [] : playerList()))}`;
+      `&players=${encodeURIComponent(JSON.stringify((state.single || state.none) ? [] : playerList()))}`;
     const img = $('frame');
     img.onload = () => {
       $('frame').style.display = 'block';
@@ -804,6 +851,7 @@ document.querySelectorAll('#typeSeg button').forEach((b) => {
     b.classList.add('on');
     state.template = b.dataset.template;
     state.single = state.template === 'club-journey';
+    state.none = state.template === 'alltime-race';
     applyTemplateLayout();
     state.t = 0;
     $('done').classList.remove('show');
@@ -813,12 +861,15 @@ document.querySelectorAll('#typeSeg button').forEach((b) => {
   };
 });
 
-/** Single-club types hide the second picker and the VS divider. */
+/** Single-club types hide the second picker; the league-wide type hides both. */
 function applyTemplateLayout() {
   const p = document.querySelector('.pickers');
-  if (p) p.classList.toggle('one', state.single);
+  if (p) p.classList.toggle('one', state.single || state.none);
   const sb = $('summary');
-  if (sb) sb.classList.toggle('one', state.single);
+  if (sb) sb.classList.toggle('one', state.single || state.none);
+
+  const card = $('matchupCard');
+  if (card) card.style.display = state.none ? 'none' : '';
 }
 
 document.querySelectorAll('#bgSeg button').forEach((b) => {
@@ -851,7 +902,7 @@ $('question').addEventListener('input', (e) => {
 
 /* ---------------- render ---------------- */
 $('go').onclick = async () => {
-  if (!state.a || (!state.single && !state.b)) return;
+  if (!state.none && (!state.a || (!state.single && !state.b))) return;
   $('err').classList.remove('show');
   $('done').classList.remove('show');
   $('prog').classList.add('show');
@@ -864,8 +915,8 @@ $('go').onclick = async () => {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        a: state.a.name,
-        b: state.single ? null : state.b.name,
+        a: state.none ? null : state.a.name,
+        b: (state.single || state.none) ? null : state.b.name,
         template: state.template,
         preset: state.preset, bg: state.bg, audio: state.audio,
         question: state.question, assets: assetMap(), players: playerList(),

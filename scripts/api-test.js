@@ -75,6 +75,26 @@ const check = (n, c, d = '') => {
   check('club journey renders a frame', jFrame.status === 200
     && jFrame.headers.get('content-type') === 'image/png');
 
+  /* ---- all-time race: a league-wide template, no club needed ---- */
+  const race = await (await fetch(`${BASE}/api/preview?template=alltime-race`)).json();
+  check('all-time race is registered as a league-wide template', race.input === 'none');
+  check('all-time race ranks every PL club', race.teamCount === 46 && race.top.length === 12,
+    `${race.teamCount} clubs`);
+  check('all-time race leader is correct', race.top[0].team === 'Manchester United'
+    && race.top[0].pts === 1904, `${race.top[0].team} ${race.top[0].pts}`);
+  check('all-time race uses every complete season', race.seasons.length === 25
+    && race.skipped.length === 0, `${race.seasons.length} seasons, ${race.skipped.length} skipped`);
+  check('all-time race duration is derived', race.duration > 10 && race.duration < 90,
+    `${race.duration}s`);
+
+  // no club argument at all must not be an error
+  const raceNoArgs = await fetch(`${BASE}/api/preview?template=alltime-race`);
+  check('all-time race needs no club', raceNoArgs.status === 200);
+
+  const raceFrame = await fetch(`${BASE}/api/frame?template=alltime-race&t=6`);
+  check('all-time race renders a frame', raceFrame.status === 200
+    && raceFrame.headers.get('content-type') === 'image/png');
+
   const up = await fetch(`${BASE}/api/upload/crest`, {
     method: 'POST', headers: { 'content-type': 'image/png' },
     body: require('fs').readFileSync(require('path').join(__dirname, '..', 'analysis', 'testdata', 'crest.png')),

@@ -33,6 +33,7 @@ function resolve(input) {
   const TEMPLATES = {
     'h2h-counter': require('../templates/h2h-counter'),
     'club-journey': require('../templates/club-journey'),
+    'alltime-race': require('../templates/alltime-race'),
   };
   const templateId = arg('--template', 'h2h-counter');
   const template = TEMPLATES[templateId];
@@ -40,19 +41,23 @@ function resolve(input) {
     console.error(`Unknown template "${templateId}". Try: ${Object.keys(TEMPLATES).join(', ')}`);
     process.exit(1);
   }
-  const single = (template.META && template.META.input) === 'single';
+  const kind = (template.META && template.META.input) || 'pair';
+  const single = kind === 'single';
+  const none = kind === 'none';
 
-  const rawA = process.argv[2];
-  const rawB = single ? null : process.argv[3];
-  const a = resolve(rawA);
-  const b = single ? null : resolve(rawB);
-  if (!a || (!single && !b)) {
+  const rawA = none ? null : process.argv[2];
+  const rawB = kind === 'pair' ? process.argv[3] : null;
+  const a = none ? null : resolve(rawA);
+  const b = kind === 'pair' ? resolve(rawB) : null;
+  if (!none && (!a || (kind === 'pair' && !b))) {
     console.error(`Could not resolve: ${!a ? rawA : rawB}`);
     process.exit(1);
   }
 
-  // one club -> the journey bundle; two -> the head-to-head bundle
-  const h = single ? stats.clubJourney(a) : stats.headToHead(a, b);
+  // none -> the whole league; one club -> the journey; two -> head-to-head
+  const h = none ? stats.allTimeTable('pl')
+    : single ? stats.clubJourney(a)
+    : stats.headToHead(a, b);
   if (!h) {
     console.error(single
       ? `No seasons for ${a} in the available data.`

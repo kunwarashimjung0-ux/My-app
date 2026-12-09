@@ -22,6 +22,7 @@ const ffmpeg = require('./lib/ffmpeg');
 const TEMPLATES = {
   'h2h-counter': require('./templates/h2h-counter'),
   'club-journey': require('./templates/club-journey'),
+  'alltime-race': require('./templates/alltime-race'),
 };
 
 /**
@@ -32,9 +33,11 @@ const TEMPLATES = {
  */
 const inputOf = (tpl) => (tpl.META && tpl.META.input) || 'pair';
 
-/** Build the stats bundle a template wants, or null if the pairing is empty. */
+/** Build the stats bundle a template wants, or null if there is no data. */
 function bundleFor(tpl, a, b) {
-  if (inputOf(tpl) === 'single') return stats.clubJourney(a);
+  const kind = inputOf(tpl);
+  if (kind === 'none') return stats.allTimeTable('pl');
+  if (kind === 'single') return stats.clubJourney(a);
   return stats.headToHead(a, b);
 }
 
@@ -110,10 +113,11 @@ function preview(req, res) {
   const tpl = TEMPLATES[template];
   if (!tpl) return res.status(400).json({ error: 'unknown template' });
 
-  const a = resolveTeam(req.query.a);
-  const pair = inputOf(tpl) !== 'single';
+  const kind = inputOf(tpl);
+  const a = kind === 'none' ? null : resolveTeam(req.query.a);
+  const pair = kind === 'pair';
   const b = pair ? resolveTeam(req.query.b) : null;
-  if (!a) return res.status(400).json({ error: 'unknown_team', message: 'Could not find that club.' });
+  if (kind !== 'none' && !a) return res.status(400).json({ error: 'unknown_team', message: 'Could not find that club.' });
   if (pair && !b) return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
   if (pair && a === b) return res.status(400).json({ error: 'pick two different clubs' });
 
@@ -124,7 +128,18 @@ function preview(req, res) {
       message: `${a} and ${b} have never met in the available data (2000-01 onward).`,
     });
   }
-  if (inputOf(tpl) === 'single') {
+  if (kind === 'none') {
+    const { frames, final, ...rest } = full;
+    return res.json({
+      template,
+      input: 'none',
+      ...rest,
+      top: final.slice(0, 12),
+      duration: tpl.duration(full, {}),
+    });
+  }
+
+  if (kind === 'single') {
     const { seasons, ...rest } = full;
     return res.json({
       template,
@@ -161,9 +176,12 @@ app.get('/api/frame', async (req, res) => {
     try { if (req.query.players) players = JSON.parse(req.query.players); } catch { /* ignore */ }
     const tpl = TEMPLATES[template];
     if (!tpl) return res.status(404).json({ error: 'unknown template' });
-    const pair = inputOf(tpl) !== 'single';
-    const ra = resolveTeam(a); const rb = pair ? resolveTeam(b) : null;
-    if (!ra || (pair && !rb)) return res.status(400).json({ error: 'unknown_team' });
+    const kind = inputOf(tpl);
+    const pair = kind === 'pair';
+    const ra = kind === 'none' ? null : resolveTeam(a);
+    const rb = pair ? resolveTeam(b) : null;
+    if (kind !== 'none' && !ra) return res.status(400).json({ error: 'unknown_team' });
+    if (pair && !rb) return res.status(400).json({ error: 'unknown_team' });
     const h = bundleFor(tpl, ra, rb);
     if (!h) return res.status(404).json({ error: 'no_meetings' });
     const dur = tpl.duration(h, { features: pair ? players : [] });
@@ -220,9 +238,14 @@ app.post('/api/render', (req, res) => {
 
   const tpl = TEMPLATES[template];
   if (!tpl) return res.status(400).json({ error: 'unknown template' });
-  const pair = inputOf(tpl) !== 'single';
-  const ra = resolveTeam(a); const rb = pair ? resolveTeam(b) : null;
-  if (!ra || (pair && !rb)) {
+  const kind = inputOf(tpl);
+  const pair = kind === 'pair';
+  const ra = kind === 'none' ? null : resolveTeam(a);
+  const rb = pair ? resolveTeam(b) : null;
+  if (kind !== 'none' && !ra) {
+    return res.status(400).json({ error: 'unknown_team', message: 'Could not find that club.' });
+  }
+  if (pair && !rb) {
     return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
   }
 
@@ -266,9 +289,12 @@ app.post('/api/render-sync', async (req, res) => {
     const { a, b, preset = 'draft', bg = 'midnight', template = 'h2h-counter', question } = req.body || {};
     const tpl = TEMPLATES[template];
     if (!tpl) return res.status(400).json({ error: 'bad request' });
-    const pair = inputOf(tpl) !== 'single';
-    const ra = resolveTeam(a); const rb = pair ? resolveTeam(b) : null;
-    if (!ra || (pair && !rb)) return res.status(400).json({ error: 'bad request' });
+    const kind = inputOf(tpl);
+    const pair = kind === 'pair';
+    const ra = kind === 'none' ? null : resolveTeam(a);
+    const rb = pair ? resolveTeam(b) : null;
+    if (kind !== 'none' && !ra) return res.status(400).json({ error: 'bad request' });
+    if (pair && !rb) return res.status(400).json({ error: 'bad request' });
     const h = bundleFor(tpl, ra, rb);
     if (!h) return res.status(400).json({ error: 'bad request' });
     const r = await R.render({ template: tpl, stats: h, preset, bg, credits: { question } });

@@ -245,12 +245,33 @@ async function waitFor(fn, label, timeout = 15000) {
   check('the journey frame endpoint renders', jFrame.status === 200
     && jFrame.headers.get('content-type') === 'image/png');
 
+  // ------------------------------------------------------------ all-time race
+  const raceBtn = doc.querySelector('#typeSeg button[data-template="alltime-race"]');
+  check('a league-wide video type is offered', !!raceBtn);
+  raceBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(900);
+
+  check('the league-wide type hides the club pickers',
+    $('matchupCard').style.display === 'none');
+  check('the league-wide type previews on its own', $('summary').classList.contains('show'),
+    $('warn').textContent);
+  check('the league-wide summary shows the all-time leader',
+    $('sA').textContent === '1904', $('sA').textContent);
+  check('the league-wide summary counts every club',
+    /46 clubs/.test($('facts').textContent), $('facts').textContent);
+  check('the league-wide type enables rendering without a club', $('go').disabled === false);
+
+  const raceFrame = await fetch(`${BASE}/api/frame?template=alltime-race&t=5`);
+  check('the league-wide frame endpoint renders', raceFrame.status === 200
+    && raceFrame.headers.get('content-type') === 'image/png');
+
   // back to head-to-head: the second picker must come back
   doc.querySelector('#typeSeg button[data-template="h2h-counter"]')
     .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
   await sleep(60);
   check('switching back restores the two-club layout',
     !doc.querySelector('.pickers').classList.contains('one'));
+  check('switching back restores the club pickers', $('matchupCard').style.display !== 'none');
 
   // ---------------------------------------------------------------- teardown
   dom.window.close();
