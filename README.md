@@ -124,6 +124,39 @@ real crest in a video, upload it: the app only ever uses images *you* provide.
 
 ---
 
+## Testing
+
+```bash
+npm start &            # the app must be running
+npm run test:api       # 15 checks, ~1s — routes, stats, uploads, errors
+npm test               # 31 checks, ~20s — drives the real UI end to end
+```
+
+`npm test` is a **browser test**: it loads the real `index.html` from the server, executes the
+real inline script, lets every request hit the real API, and fires real DOM events — typing,
+arrow keys, Enter, clicks, drag-and-drop, scrubbing, and a full render through the button.
+It asserts on the resulting DOM state (which club got picked, whether the progress bar
+appeared, whether the download link points at a real file).
+
+**Why jsdom and not Chromium.** A real headless browser was the first choice, but this
+sandbox can't install one: Playwright and Remotion fetch their binaries from CDNs that aren't
+reachable, and `apt` mirrors are blocked too, so Chromium's shared libraries (`libnss3`,
+`libgbm`, …) can't be installed either. jsdom runs the page's JavaScript in Node instead.
+
+**What that means for coverage** — and this is the honest limit:
+
+| Verified by `npm test` | Not verifiable with jsdom |
+|---|---|
+| every click/keyboard/drag handler | actual pixel rendering (covered by still-frame tests) |
+| every fetch the UI makes, and its payload | CSS layout, overlap, safe areas |
+| state transitions and class toggles | `<img>` / `<video>` decoding |
+| the render request → poll → download flow | animation smoothness |
+
+So layout and visual regressions are still caught the other way: by rendering frames to PNG
+at full resolution and looking at them. The two together cover what a browser would tell you.
+
+---
+
 ## API
 
 | Method | Path | Purpose |

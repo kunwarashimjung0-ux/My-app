@@ -16,7 +16,7 @@ const crypto = require('crypto');
 const stats = require('./lib/stats');
 const images = require('./lib/images');
 const R = require('./lib/render');
-const { club, shortDisplay, fromNickname } = require('./lib/clubs');
+const { club, shortDisplay, fromNickname, NICKS } = require('./lib/clubs');
 const ffmpeg = require('./lib/ffmpeg');
 
 const TEMPLATES = {
@@ -68,12 +68,15 @@ app.get('/api/teams', (req, res) => {
   if (q) list = list.filter((t) => t.name.toLowerCase().includes(q));
   const out = list.slice(0, 200).map((t) => {
     const c = club(t.name);
+    // nicknames that point at this club, so the UI can search "spurs"
+    const nicks = Object.entries(NICKS).filter(([, target]) => target === t.name).map(([k]) => k);
     return {
       name: t.name,
       short: shortDisplay(t.name),
       code: c.short,
       c1: c.c1,
       c2: c.c2,
+      nicks,
       first: t.first,
       last: t.last,
       matches: t.n,

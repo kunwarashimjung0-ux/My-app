@@ -343,6 +343,50 @@
 </div>
 
 <script>
+/* -- fetch fallback ---------------------------------------------------------
+ * Not every environment ships fetch (older browsers, embedded webviews, and
+ * headless DOMs used for testing). Rather than ignoring that, degrade to
+ * XMLHttpRequest through a small shim so the app still works. Native fetch is
+ * used whenever it exists. Shared by the app and scripts/browser-test.js. */
+if (typeof window.fetch !== 'function') {
+  window.fetch = function (input, init) {
+    init = init || {};
+    const url = String(input);
+    const method = (init.method || 'GET').toUpperCase();
+    const hasBody = init.body != null && method !== 'GET' && method !== 'HEAD';
+    const headers = init.headers || {};
+    const parts = url.split('?');
+    return new Promise(function (resolve, reject) {
+      const xhr = new XMLHttpRequest();
+      xhr.open(method, url, true);
+      Object.keys(headers).forEach(function (k) { xhr.setRequestHeader(k, headers[k]); });
+      // A Blob carries its own content-type; pass it straight through.
+      if (init.body instanceof Blob && init.body.type && !headers['content-type']) {
+        xhr.setRequestHeader('content-type', init.body.type);
+      }
+      xhr.onload = function () {
+        // 0 means the request was blocked by CORS/network, not a real response
+        const text = xhr.responseText;
+        resolve({
+          ok: xhr.status >= 200 && xhr.status < 300,
+          status: xhr.status,
+          url: url,
+          headers: { get: function (n) { return xhr.getResponseHeader(n); } },
+          text: function () { return Promise.resolve(text); },
+          json: function () {
+            return new Promise(function (res, rej) {
+              try { res(JSON.parse(text)); } catch (e) { rej(new SyntaxError('not JSON: ' + text.slice(0, 80))); }
+            });
+          },
+        });
+      };
+      xhr.onerror = function () { reject(new Error('network error: ' + url)); };
+      xhr.ontimeout = function () { reject(new Error('timeout: ' + url)); };
+      xhr.send(hasBody ? init.body : undefined);
+    });
+  };
+}
+
 const $ = (id) => document.getElementById(id);
 const state = {
   a: null, b: null, dur: 0, t: 0,
@@ -500,21 +544,25 @@ async function loadTeams() {
 }
 function scoreTeam(t, q) {
   const n = t.name.toLowerCase(), s = q.toLowerCase();
-  if (n === s) return 100;
-  if (n.startsWith(s)) return 90 - n.length * 0.01;
-  if (t.short.toLowerCase().startsWith(s)) return 88 - n.length * 0.01;
-  if (n.includes(s)) return 70 - n.indexOf(s);
-  if (t.code.toLowerCase() === s) return 95;
+  const short = (t.short || '').toLowerCase();
+  const code = (t.code || '').toLowerCase();
+  if (n === s || short === s || code === s) return 100;
+  if (code === s) return 98;
+  if (short === s) return 97;
+  if (n.startsWith(s)) return 92 - n.length * 0.01;
+  if (short.startsWith(s)) return 90 - n.length * 0.01;
+  if (n.includes(s)) return 74 - n.indexOf(s) * 0.1;
+  // nicknames: "spurs", "man u", "wolves" — matched against the club's alias list
+  if ((t.nicks || []).some((k) => k === s)) return 96;
+  if ((t.nicks || []).some((k) => k.startsWith(s))) return 82;
+  if (s.length >= 3 && n.split(/\s+/).some((w) => w.startsWith(s))) return 76;
   return 0;
 }
 function suggest(q) {
   if (!q) return state.teams.slice(0, 12);
-  return state.teams
-    .map((t) => ({ t, s: scoreTeam(t, q) }))
-    .filter((x) => x.s > 0)
-    .sort((x, y) => y.s - x.s)
-    .slice(0, 12)
-    .map((x) => x.t);
+  const scored = state.teams.map((t) => ({ t, s: scoreTeam(t, q) })).filter((x) => x.s > 0);
+  if (!scored.length) return []; // no match: show nothing rather than a misleading list
+  return scored.sort((x, y) => y.s - x.s).slice(0, 12).map((x) => x.t);
 }
 function renderResults(which) {
   const q = $(`team${which}`).value.trim();

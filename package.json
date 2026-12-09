@@ -11,10 +11,15 @@
     "dev": "node server.js",
     "audio": "node scripts/make_audio.js",
     "render": "node scripts/render-cli.js",
-    "stills": "node scripts/stills.js"
+    "stills": "node scripts/stills.js",
+    "test": "node scripts/browser-test.js",
+    "test:api": "node scripts/api-test.js"
   },
   "dependencies": {
     "@napi-rs/canvas": "^0.1.80",
     "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3"
   }
 }

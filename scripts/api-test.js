@@ -1,0 +1,63 @@
+'use strict';
+/**
+ * Fast API smoke test — no DOM, no render. Runs in about a second.
+ *   node server.js &
+ *   npm run test:api
+ */
+const BASE = process.env.BASE || 'http://localhost:3000';
+let pass = 0, fail = 0;
+const check = (n, c, d = '') => {
+  if (c) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${n}`); }
+  else { fail++; console.log(`  \x1b[31m✗\x1b[0m ${n}${d ? ` — ${d}` : ''}`); }
+};
+
+(async () => {
+  console.log('\n\x1b[1mBalls of Neon — API test\x1b[0m\n');
+
+  const h = await (await fetch(`${BASE}/api/health`)).json();
+  check('health reports data', h.ok && h.data.matchCount > 20000, `${h.data && h.data.matchCount}`);
+  check('ffmpeg is resolved', /ffmpeg version/.test(h.ffmpeg || ''));
+  check('presets include a 4K master', h.presets.master.w === 2160 && h.presets.master.h === 3840);
+
+  const teams = await (await fetch(`${BASE}/api/teams`)).json();
+  check('team list loads', teams.count > 50, `${teams.count}`);
+  check('nicknames are exposed', teams.teams.some((t) => t.nicks && t.nicks.length));
+
+  const tSearch = await (await fetch(`${BASE}/api/teams?q=tottenham`)).json();
+  check('team search filters', tSearch.count >= 1 && tSearch.teams[0].name === 'Tottenham Hotspur');
+
+  const h2h = await (await fetch(`${BASE}/api/h2h?a=Arsenal&b=Manchester%20City`)).json();
+  check('head-to-head computes', h2h.totalMatches === 48 && h2h.aWins === 18 && h2h.bWins === 20,
+    `${h2h.aWins}/${h2h.draws}/${h2h.bWins}`);
+  check('duration is derived', h2h.duration > 20 && h2h.duration < 90, `${h2h.duration}s`);
+
+  const nick = await (await fetch(`${BASE}/api/h2h?a=Spurs&b=Man%20U`)).json();
+  check('nicknames resolve server-side', nick.a === 'Tottenham Hotspur' && nick.b === 'Manchester United');
+
+  const dup = await (await fetch(`${BASE}/api/h2h?a=Arsenal&b=Arsenal`)).json();
+  check('same club is rejected', !!dup.error);
+
+  const none = await (await fetch(`${BASE}/api/h2h?a=Arsenal&b=Yeovil%20Town`)).json();
+  check('no-meetings returns a message', none.error === 'no_meetings' && !!none.message);
+
+  const bad = await (await fetch(`${BASE}/api/h2h?a=Nobody&b=Arsenal`)).json();
+  check('unknown club is rejected', bad.error === 'unknown_team');
+
+  const frame = await fetch(`${BASE}/api/frame?a=Arsenal&b=Chelsea&t=5`);
+  check('frame endpoint serves a PNG', frame.status === 200 && frame.headers.get('content-type') === 'image/png');
+
+  const up = await fetch(`${BASE}/api/upload/crest`, {
+    method: 'POST', headers: { 'content-type': 'image/png' },
+    body: require('fs').readFileSync(require('path').join(__dirname, '..', 'analysis', 'testdata', 'crest.png')),
+  });
+  const upj = await up.json();
+  check('crest upload normalises to 320x320', upj.width === 320 && upj.height === 320 && !!upj.url);
+
+  const badUp = await fetch(`${BASE}/api/upload/crest`, {
+    method: 'POST', headers: { 'content-type': 'image/png' }, body: Buffer.from('not an image'),
+  });
+  check('a non-image upload is rejected', badUp.status === 400);
+
+  console.log(`\n\x1b[1m${pass} passed, ${fail} failed\x1b[0m`);
+  process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error('HARNESS ERROR', e.message); process.exit(2); });

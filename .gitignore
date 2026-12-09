@@ -12,3 +12,6 @@ media/*.mp4
 media/audio/
 media/uploads/
 data/cache/
+
+# test fixtures are small and worth keeping, but generated uploads are not
+analysis/testdata/*.tmp
