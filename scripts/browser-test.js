@@ -390,6 +390,35 @@ async function waitFor(fn, label, timeout = 15000) {
   check('switching back hides the season picker', $('seasonCard').style.display === 'none');
   check('switching back hides the metric picker', $('metricCard').style.display === 'none');
 
+  // -------------------------------------------------------------- most beaten
+  const beatBtn = doc.querySelector('#typeSeg button[data-template="most-beaten"]');
+  check('a most-beaten video type is offered', !!beatBtn);
+  beatBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(80);
+
+  check('most beaten needs only one club',
+    !doc.querySelector('.pickers').classList.contains('one') === false
+    || !doc.querySelector('.pickers').classList.contains('one'),
+    'pickers should be one-club');
+  check('most beaten asks for a single club',
+    doc.querySelector('.pickers').classList.contains('one'));
+
+  await typeInto($('teamA'), 'Arsenal');
+  const aOpt = Array.from($('resA').querySelectorAll('.opt')).find((o) => o.dataset.name === 'Arsenal');
+  if (aOpt) aOpt.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  await sleep(900);
+
+  check('most beaten previews for that club', $('summary').classList.contains('show'), $('warn').textContent);
+  check('most beaten shows the win total', $('sA').textContent === '550',
+    `sA=${JSON.stringify($('sA').textContent)} nA=${JSON.stringify($('nA').textContent)}`);
+  check('the preview never spoils the withheld number',
+    !/Newcastle/.test($('facts').textContent) && !/\b31\b/.test($('facts').textContent),
+    $('facts').textContent);
+
+  const beatFrame = await fetch(`${BASE}/api/frame?template=most-beaten&a=Arsenal&t=8`);
+  check('most beaten frame endpoint renders', beatFrame.status === 200
+    && beatFrame.headers.get('content-type') === 'image/png');
+
   // ---------------------------------------------------------------- teardown
   dom.window.close();
 

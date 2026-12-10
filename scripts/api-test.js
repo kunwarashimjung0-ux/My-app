@@ -221,6 +221,29 @@ function draftSeason(d) { return d.match.season; }
   check('last to stay renders a frame', elimFrame.status === 200
     && elimFrame.headers.get('content-type') === 'image/png');
 
+  /* ---- most beaten: one club's ladder ---- */
+  const beatenFrame = await fetch(`${BASE}/api/frame?template=most-beaten&a=Arsenal&t=8`);
+  check('most beaten renders a frame', beatenFrame.status === 200
+    && beatenFrame.headers.get('content-type') === 'image/png');
+
+  const beatenPrev = await (await fetch(`${BASE}/api/preview?template=most-beaten&a=Arsenal`)).json();
+  check('most beaten preview carries the ladder', Array.isArray(beatenPrev.previewLadder)
+    && beatenPrev.previewLadder.length === 9, `${beatenPrev.previewLadder && beatenPrev.previewLadder.length}`);
+  check('most beaten counts every win in scope', beatenPrev.total === 550 && beatenPrev.played === 950,
+    `${beatenPrev.total}/${beatenPrev.played}`);
+  check('the ladder is sorted by wins, biggest first',
+    beatenPrev.previewLadder.every((r, i, arr) => i === 0 || arr[i - 1].wins >= r.wins));
+  check('every ladder row accounts for all its games',
+    beatenPrev.previewLadder.every((r) => r.wins + r.draws + r.loses > 0));
+  check('the scope can be widened to the whole index',
+    (() => {
+      const all = require('../lib/stats').beaten('Arsenal', { comp: null });
+      const pl = require('../lib/stats').beaten('Arsenal', { comp: 'pl' });
+      // the shipped index is Premier League only, so the two agree — but the
+      // option must exist and stay a superset rather than throwing
+      return all.total >= pl.total && all.played >= pl.played;
+    })());
+
   /* ---- the badge: a ball until a logo is uploaded ---- */
   const { createCanvas, loadImage } = require('@napi-rs/canvas');
   const D = require('../lib/draw');

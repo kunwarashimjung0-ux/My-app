@@ -148,6 +148,8 @@ npm run render -- "Arsenal" "Man City" \
 
 ## What it makes
 
+Eight formats, all reusable from the app:
+
 **Head-to-head counter** — the first format shipped (reference videos v01 / v03).
 
 | Beat | What happens |
@@ -159,6 +161,31 @@ npm run render -- "Arsenal" "Man City" \
 | 29–37 s | result card: record, verdict, goal split, longest run, comment prompt |
 
 Length adapts to the fixture count (16 s minimum, 50 s maximum).
+
+**Club journey** — one club across every season, as a line through the league ladder.
+
+**All-time race** — all 46 clubs racing up the all-time table, twelve bars on screen.
+
+**Record breakers** — the biggest thrashings, the nine-goal games, the wildest scores.
+
+**One match** — any meeting, told through the context that is actually knowable: where each
+club finished, the reverse fixture, the record either side, how rare the score was.
+
+**Season recap** — one whole season in four beats, at 34 s.
+
+**Last to stay** — the whole field eliminated to one, by seasons or by points.
+
+**Most beaten** *(reference v05)* — one club's most-beaten opponents as a ladder that
+unlocks from the bottom up, nine rows at a time. Each row carries its full W/D/L record.
+The leader is deliberately withheld: its number counts to the last digit, then a
+"who is #1? check the pinned comment" bar takes its place — the one format that ends on a
+question rather than an answer. Everything below the top nine is grouped by win band
+(20+, 10–20, once or twice) so forty-five opponents stay readable.
+
+```bash
+npm run render -- "Arsenal" --template most-beaten
+# 21 s · 550 wins over 45 opponents · leader withheld
+```
 
 ---
 

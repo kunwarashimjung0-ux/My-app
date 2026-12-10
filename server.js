@@ -27,6 +27,7 @@ const TEMPLATES = {
   'match-deep-dive': require('./templates/match-deep-dive'),
   'season-recap': require('./templates/season-recap'),
   'last-to-stay': require('./templates/last-to-stay'),
+  'most-beaten': require('./templates/most-beaten'),
 };
 
 /**
@@ -55,7 +56,11 @@ function bundleFor(tpl, a, b, third) {
     }
     return tpl.META.dataset === 'records' ? stats.records() : stats.allTimeTable('pl');
   }
-  if (kind === 'single') return stats.clubJourney(a);
+  if (kind === 'single') {
+    // a single club can be asked for its journey or its record against everyone
+    if (tpl.META.dataset === 'beaten') return stats.beaten(a, { comp: third !== 'all' ? 'pl' : null });
+    return stats.clubJourney(a);
+  }
   // a template can ask for one specific meeting rather than the whole record
   if (tpl.META.dataset === 'meeting') return stats.matchDeepDive(a, b, third);
   return stats.headToHead(a, b);
@@ -192,6 +197,21 @@ function preview(req, res) {
   }
 
   if (kind === 'single') {
+    if (tpl.META.dataset === 'beaten') {
+      // the ladder is what the preview shows; the chips per opponent are the
+      // bulk of the payload and the preview never draws them
+      const { ladder, rows, ...rest } = full;
+      return res.json({
+        template,
+        input: 'single',
+        ...rest,
+        aClub: club(full.team),
+        previewLadder: ladder.slice(0, 9).map((r) => ({
+          team: r.team, wins: r.wins, draws: r.draws, loses: r.loses,
+        })),
+        duration: tpl.duration(full, {}),
+      });
+    }
     const { seasons, ...rest } = full;
     return res.json({
       template,

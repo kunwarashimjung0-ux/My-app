@@ -38,6 +38,7 @@ function resolve(input) {
     'match-deep-dive': require('../templates/match-deep-dive'),
     'season-recap': require('../templates/season-recap'),
     'last-to-stay': require('../templates/last-to-stay'),
+    'most-beaten': require('../templates/most-beaten'),
   };
   const templateId = arg('--template', 'h2h-counter');
   const template = TEMPLATES[templateId];
@@ -72,7 +73,9 @@ function resolve(input) {
   const h = none ? (template.META.dataset === 'elimination' ? stats.elimination(metricArg)
       : template.META.dataset === 'season' ? buildSeason()
       : template.META.dataset === 'records' ? stats.records() : stats.allTimeTable('pl'))
-    : single ? stats.clubJourney(a)
+    : single ? (template.META.dataset === 'beaten'
+      ? stats.beaten(a, { comp: (arg('--scope', 'pl') === 'all' ? null : 'pl') })
+      : stats.clubJourney(a))
     : template.META.dataset === 'meeting' ? stats.matchDeepDive(a, b, meetingIdx)
     : stats.headToHead(a, b);
   if (!h) {
