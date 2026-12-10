@@ -476,18 +476,29 @@ if (typeof window.fetch !== 'function') {
       if (init.body instanceof Blob && init.body.type && !headers['content-type']) {
         xhr.setRequestHeader('content-type', init.body.type);
       }
+      // a rendered mp4 is binary; responseText would mojibake it, so ask the
+      // XHR for an ArrayBuffer up front and let text()/json() decode from it
+      if (init.responseType === 'arraybuffer' || /\/api\/render-stream$/.test(url)) {
+        xhr.responseType = 'arraybuffer';
+      }
       xhr.onload = function () {
         // 0 means the request was blocked by CORS/network, not a real response
-        const text = xhr.responseText;
+        const buf = xhr.response;
+        const asText = function () {
+          return typeof buf === 'string' ? buf : new TextDecoder().decode(new Uint8Array(buf));
+        };
         resolve({
           ok: xhr.status >= 200 && xhr.status < 300,
           status: xhr.status,
           url: url,
           headers: { get: function (n) { return xhr.getResponseHeader(n); } },
-          text: function () { return Promise.resolve(text); },
+          text: function () { return Promise.resolve(asText()); },
+          arrayBuffer: function () {
+            return buf instanceof ArrayBuffer ? Promise.resolve(buf) : Promise.resolve(new TextEncoder().encode(String(buf)).buffer);
+          },
           json: function () {
             return new Promise(function (res, rej) {
-              try { res(JSON.parse(text)); } catch (e) { rej(new SyntaxError('not JSON: ' + text.slice(0, 80))); }
+              try { res(JSON.parse(asText())); } catch (e) { rej(new SyntaxError('not JSON: ' + asText().slice(0, 80))); }
             });
           },
         });
@@ -1316,21 +1327,56 @@ $('go').onclick = async () => {
   state.job = 'running';
   setProgress(0, 'starting render…');
 
+  const payload = JSON.stringify({
+    a: state.none ? null : state.a.name,
+    b: (state.single || state.none) ? null : state.b.name,
+    template: state.template,
+    meeting: state.meeting ? state.meetingIdx : undefined,
+    season: state.template === 'season-recap' ? state.season
+      : state.template === 'last-to-stay' ? state.metric : undefined,
+    preset: state.preset, bg: state.bg || undefined, audio: state.audio,
+    question: state.question, handle: state.handle || null,
+    assets: assetMap(), players: playerList(),
+  });
+
   try {
+    if (state.syncRender) {
+      // serverless: no second request, no poll — the mp4 is this response.
+      // Progress can't be observed, so show an indeterminate wait instead of
+      // a percentage that would sit at 0% for the whole render.
+      setProgress(0.12, 'rendering… this takes about a minute');
+      const r = await fetch('/api/render-stream', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: payload,
+      });
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        throw new Error(d.message || d.error || 'render failed');
+      }
+      // arrayBuffer + Blob rather than Response.blob(): the former is available
+      // in every runtime we care about, including the jsdom test harness.
+      const buf = await r.arrayBuffer();
+      const blob = new Blob([buf], { type: 'video/mp4' });
+      succeed({
+        // createObjectURL is absent in some embedded webviews; fall back to a
+        // data: URL so the player and download link still work there
+        url: typeof URL !== 'undefined' && URL.createObjectURL
+          ? URL.createObjectURL(blob)
+          : await blobToDataURL(blob),
+        preset: state.preset,
+        frames: Number(r.headers.get('x-render-frames') || 0),
+        ms: Number(r.headers.get('x-render-ms') || 0),
+        sizeMB: Number(r.headers.get('x-render-size') || (blob.size / 1e6).toFixed(2)),
+        filename: (r.headers.get('content-disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'video.mp4',
+      });
+      return;
+    }
+
     const r = await fetch('/api/render', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        a: state.none ? null : state.a.name,
-        b: (state.single || state.none) ? null : state.b.name,
-        template: state.template,
-        meeting: state.meeting ? state.meetingIdx : undefined,
-        season: state.template === 'season-recap' ? state.season
-          : state.template === 'last-to-stay' ? state.metric : undefined,
-        preset: state.preset, bg: state.bg || undefined, audio: state.audio,
-        question: state.question, handle: state.handle || null,
-        assets: assetMap(), players: playerList(),
-      }),
+      body: payload,
     });
     const d = await r.json();
     if (!r.ok) throw new Error(d.message || d.error || 'render failed');
@@ -1359,6 +1405,15 @@ function setProgress(p, text) {
   $('progPct').textContent = `${Math.round(p * 100)}%`;
   $('progText').textContent = text;
 }
+/** Read a Blob into a data: URL, for hosts with no URL.createObjectURL. */
+function blobToDataURL(blob) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(fr.result);
+    fr.onerror = () => reject(fr.error || new Error('could not read the video'));
+    fr.readAsDataURL(blob);
+  });
+}
 function succeed(res) {
   state.job = null;
   $('prog').classList.remove('show');
@@ -1367,7 +1422,8 @@ function succeed(res) {
   $('doneMeta').textContent = `${res.preset} · ${res.frames} frames · ${(res.ms / 1000).toFixed(1)}s to render · ${res.sizeMB} MB`;
   const a = $('dl');
   a.href = res.url;
-  a.setAttribute('download', res.url.split('/').pop());
+  // a blob: URL has no filename in it, so streaming renders pass one through
+  a.setAttribute('download', res.filename || res.url.split('/').pop());
   $('vid').src = res.url;
   $('vid').style.display = 'block';
   $('frame').style.display = 'none';
@@ -1399,6 +1455,10 @@ function fail(msg) {
 /* ---------------- boot ---------------- */
 (async function boot() {
   const h = await (await fetch('/api/health')).json();
+  // A serverless host cannot keep a job in memory between two requests, so it
+  // renders inside the POST and streams the file back. Ask the server which
+  // mode it is in rather than guessing from the hostname.
+  state.syncRender = !!h.syncRender;
   $('statusText').textContent = h.data
     ? `${h.data.matchCount.toLocaleString()} matches · ${h.data.seasonCount} seasons`
     : 'data not ingested';

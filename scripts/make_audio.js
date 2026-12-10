@@ -116,7 +116,9 @@ for (let i = 0; i < N; i++) {
   pcm.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(s * 32767))), i * 2);
 }
 
-const outDir = path.join(__dirname, '..', 'media', 'audio');
+const outDir = process.env.BON_MEDIA_DIR
+  ? path.join(path.resolve(process.env.BON_MEDIA_DIR), 'audio')
+  : path.join(__dirname, '..', 'media', 'audio');
 fs.mkdirSync(outDir, { recursive: true });
 const out = path.join(outDir, 'lofi.mp3');
 

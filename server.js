@@ -127,6 +127,12 @@ app.get('/api/health', (req, res) => {
     data: dataMeta,
     templates: Object.entries(TEMPLATES).map(([id, t]) => ({ id, ...t.META })),
     presets: R.PRESETS,
+    // Serverless can't park a finished render on disk for later polling, so a
+    // render has to complete inside the request and come back in the response.
+    // The UI reads these instead of assuming it is talking to a long-lived box.
+    syncRender: process.env.BON_SYNC_RENDER === '1',
+    maxRenderSeconds: Number(process.env.BON_MAX_RENDER_SECONDS || 0) || null,
+    defaultPreset: process.env.BON_DEFAULT_PRESET || null,
   });
 });
 
@@ -424,8 +430,15 @@ app.delete('/api/upload/:id', (req, res) => {
 
 const jobs = new Map();
 
-/** Start a render; returns a job id to poll. */
-app.post('/api/render', (req, res) => {
+/**
+ * Turn a request body into the arguments lib/render wants.
+ *
+ * Shared by the polling and the streaming endpoints so the two can never drift
+ * apart on template validation, team resolution or end-card handling.
+ *
+ * @returns {{status:number, body:object}|{opts:object, summary:object}}
+ */
+function renderRequest(body) {
   const {
     a, b, preset = 'standard', bg = 'midnight', template = 'h2h-counter',
     audio = 'lofi', question = 'DID YOU GUESS IT?', watermark = 'BALLS OF NEON',
@@ -433,52 +446,108 @@ app.post('/api/render', (req, res) => {
     // template's own last beat
     handle = null,
     assets = {}, players = [],
-  } = req.body || {};
+  } = body || {};
 
   const tpl = TEMPLATES[template];
-  if (!tpl) return res.status(400).json({ error: 'unknown template' });
+  if (!tpl) return { status: 400, body: { error: 'unknown template' } };
   const kind = inputOf(tpl);
   const pair = kind === 'pair';
   const ra = kind === 'none' ? null : resolveTeam(a);
   const rb = pair ? resolveTeam(b) : null;
   if (kind !== 'none' && !ra) {
-    return res.status(400).json({ error: 'unknown_team', message: 'Could not find that club.' });
+    return { status: 400, body: { error: 'unknown_team', message: 'Could not find that club.' } };
   }
   if (pair && !rb) {
-    return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
+    return { status: 400, body: { error: 'unknown_team', message: 'Could not find one of those clubs.' } };
   }
 
-  const comp = compOf(req.body && req.body.comp);
-  const h = bundleFor(tpl, ra, rb, (req.body && (req.body.season || req.body.meeting)), comp);
-  if (!h) return res.status(404).json({ error: 'no_meetings' });
-
-  const id = crypto.randomBytes(8).toString('hex');
-  const job = { id, state: 'running', progress: 0, started: Date.now(), a: ra, b: rb || null, template, preset };
-  jobs.set(id, job);
+  const comp = compOf(body && body.comp);
+  const h = bundleFor(tpl, ra, rb, (body && (body.season || body.meeting)), comp);
+  if (!h) return { status: 404, body: { error: 'no_meetings' } };
 
   const audioPath = audio !== 'none'
-    ? path.join(__dirname, 'media', 'audio', `${audio}.mp3`)
+    ? path.join(R.OUT_DIR, 'audio', `${audio}.mp3`)
     : null;
   const audioArg = audioPath && fs.existsSync(audioPath) ? { path: audioPath } : null;
 
-  R.render({
-    template: tpl,
-    stats: h,
-    preset,
-    bg,
-    audio: audioArg,
-    assets,
-    credits: {
-      question, watermark, handle,
-      features: pair && Array.isArray(players) ? players : [],
+  return {
+    opts: {
+      template: tpl,
+      stats: h,
+      preset,
+      bg,
+      audio: audioArg,
+      assets,
+      credits: {
+        question, watermark, handle,
+        features: pair && Array.isArray(players) ? players : [],
+      },
     },
-    onProgress: (p) => { job.progress = p; },
-  })
-    .then((r) => { Object.assign(job, { state: 'done', result: r }); })
+    summary: { a: ra, b: rb || null, template, preset },
+  };
+}
+
+/** Start a render; returns a job id to poll. */
+app.post('/api/render', (req, res) => {
+  const r = renderRequest(req.body);
+  if (r.status) return res.status(r.status).json(r.body);
+
+  const id = crypto.randomBytes(8).toString('hex');
+  const job = { id, state: 'running', progress: 0, started: Date.now(), ...r.summary };
+  jobs.set(id, job);
+
+  R.render({ ...r.opts, onProgress: (p) => { job.progress = p; } })
+    .then((out) => { Object.assign(job, { state: 'done', result: out }); })
     .catch((e) => { Object.assign(job, { state: 'error', error: e.message }); });
 
   res.json({ id });
 });
+
+/**
+ * Render synchronously and stream the mp4 back in this response.
+ *
+ * This is the serverless path. There is no second request to poll: the whole
+ * render happens inside the invocation and the file is piped straight out,
+ * which is also why the 4.5 MB response cap does not bite (it exempts
+ * streamed responses). The temp file is removed once the pipe closes.
+ */
+app.post('/api/render-stream', async (req, res) => {
+  const r = renderRequest(req.body);
+  if (r.status) return res.status(r.status).json(r.body);
+
+  let out;
+  try {
+    out = await R.render(r.opts);
+  } catch (e) {
+    return res.status(500).json({ error: 'render_failed', message: e.message });
+  }
+
+  const name = path.basename(out.file);
+  res.setHeader('content-type', 'video/mp4');
+  res.setHeader('content-length', String(fs.statSync(out.file).size));
+  res.setHeader('content-disposition', `attachment; filename="${name}"`);
+  // let the browser show progress and the real render stats
+  res.setHeader('x-render-frames', String(out.frames));
+  res.setHeader('x-render-ms', String(out.ms));
+  res.setHeader('x-render-size', String(out.sizeMB));
+
+  const stream = fs.createReadStream(out.file);
+  stream.on('error', () => { res.destroy(); });
+  stream.pipe(res);
+
+  // Unlink only once the read is done — deleting while the stream still has
+  // the file open is fine on Linux but not something to rely on, and the
+  // 'close' event alone does not fire reliably when the client disconnects.
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    fs.promises.unlink(out.file).catch(() => {});
+  };
+  res.on('finish', cleanup);
+  res.on('close', () => { stream.destroy(); cleanup(); });
+});
+
 
 app.get('/api/render/:id', (req, res) => {
   const job = jobs.get(req.params.id);
@@ -510,7 +579,10 @@ app.post('/api/render-sync', async (req, res) => {
 
 // generate the bundled music bed on first boot so a fresh clone just works
 (function ensureAudio() {
-  const bed = path.join(__dirname, 'media', 'audio', 'lofi.mp3');
+  const bed = path.join(R.OUT_DIR, 'audio', 'lofi.mp3');
+  // a serverless cold start must not pay 1s of CPU synthesising the bed, and
+  // the deployment filesystem is read-only, so it is generated at build time
+  if (process.env.BON_SKIP_AUDIO_BOOT) return;
   if (fs.existsSync(bed)) return;
   try {
     console.log('[balls-of-neon] generating music bed…');
@@ -520,16 +592,28 @@ app.post('/api/render-sync', async (req, res) => {
   }
 })();
 
-app.listen(PORT, '0.0.0.0', () => {
-  const meta = (() => { try { return stats.meta(); } catch { return null; } })();
-  console.log(`[balls-of-neon] listening on 0.0.0.0:${PORT}`);
-  console.log(`[balls-of-neon] ffmpeg: ${ffmpeg.version() || 'NOT FOUND'}`);
-  if (!meta) {
-    console.log('[balls-of-neon] data: NOT INGESTED — run npm run ingest');
-    return;
-  }
-  const comps = (meta.competitions || []).filter((c) => c.matches > 0);
-  const span = meta.seasons && meta.seasons.length === 2 ? `${meta.seasons[0]}..${meta.seasons[1]}` : '';
-  console.log(`[balls-of-neon] data: ${meta.matchCount} matches, ${meta.teamCount} teams, ${meta.seasonCount} seasons${span ? ` (${span})` : ''}`);
-  console.log(`[balls-of-neon] comps: ${comps.map((c) => `${c.id} ${c.matches}`).join(' · ')}`);
-});
+/**
+ * Listen only when run directly (`node server.js`).
+ *
+ * A serverless host imports this module to get the Express app and never
+ * wants it to bind a port, so the listen call is gated rather than top-level.
+ */
+function main() {
+  app.listen(PORT, '0.0.0.0', () => {
+    const meta = (() => { try { return stats.meta(); } catch { return null; } })();
+    console.log(`[balls-of-neon] listening on 0.0.0.0:${PORT}`);
+    console.log(`[balls-of-neon] ffmpeg: ${ffmpeg.version() || 'NOT FOUND'}`);
+    if (!meta) {
+      console.log('[balls-of-neon] data: NOT INGESTED — run npm run ingest');
+      return;
+    }
+    const comps = (meta.competitions || []).filter((c) => c.matches > 0);
+    const span = meta.seasons && meta.seasons.length === 2 ? `${meta.seasons[0]}..${meta.seasons[1]}` : '';
+    console.log(`[balls-of-neon] data: ${meta.matchCount} matches, ${meta.teamCount} teams, ${meta.seasonCount} seasons${span ? ` (${span})` : ''}`);
+    console.log(`[balls-of-neon] comps: ${comps.map((c) => `${c.id} ${c.matches}`).join(' · ')}`);
+  });
+}
+
+if (require.main === module) main();
+
+module.exports = { app, main };

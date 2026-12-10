@@ -4,7 +4,11 @@
  *   node server.js &
  *   npm run test:api
  */
+const fs = require('fs');
+const path = require('path');
 const BASE = process.env.BASE || 'http://localhost:3000';
+// used by the serverless checks to find where a streamed file was staged
+const R = require('../lib/render');
 // canvas helpers are optional; the colour checks skip cleanly without them
 const loadImageFn = () => require('@napi-rs/canvas').loadImage;
 const createCanvasFn = () => require('@napi-rs/canvas').createCanvas;
@@ -650,6 +654,42 @@ function draftSeason(d) { return d.match.season; }
   const jobBody = await jobRes.json();
   check('a render job accepts an end card handle without a fixture',
     jobRes.ok && !!jobBody.id, JSON.stringify(jobBody).slice(0, 80));
+
+  // ---- serverless port ---------------------------------------------------
+  // A serverless host cannot keep a job between two requests, so the UI is
+  // told which mode to use. If this flag ever stops being reported the deploy
+  // loads but every render silently hangs waiting on a poll that never lands.
+  const mode = await (await fetch(`${BASE}/api/health`)).json();
+  check('health reports the render mode', typeof mode.syncRender === 'boolean',
+    `syncRender=${mode.syncRender}`);
+  check('health reports a preset for the UI to default to',
+    'defaultPreset' in mode, `${mode.defaultPreset}`);
+
+  // The streaming endpoint must hand back a real mp4, not a JSON envelope.
+  // This is the whole deploy path: one request in, one file out.
+  const dl = await fetch(`${BASE}/api/render-stream`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      a: 'Arsenal', b: 'Chelsea', template: 'h2h-counter', preset: 'mobile',
+    }),
+  });
+  const bytes = Buffer.from(await dl.arrayBuffer());
+  check('a streamed render returns video/mp4',
+    (dl.headers.get('content-type') || '').includes('video/mp4'),
+    dl.headers.get('content-type'));
+  check('a streamed render is a complete mp4',
+    bytes.slice(4, 8).toString() === 'ftyp' && bytes.includes(Buffer.from('moov')),
+    `${(bytes.length / 1e6).toFixed(2)} MB`);
+  check('a streamed render says how long it took',
+    Number(dl.headers.get('x-render-ms')) > 0, `${dl.headers.get('x-render-ms')}ms`);
+
+  // The temp file must not survive the response, or /tmp fills up on a host
+  // that never gets a fresh disk between invocations.
+  const streamed = (dl.headers.get('content-disposition') || '').match(/filename="([^"]+)"/);
+  check('a streamed render is deleted after sending',
+    !streamed || !fs.existsSync(path.join(R.OUT_DIR, streamed[1])),
+    streamed ? streamed[1] : 'no filename');
 
   console.log(`\n\x1b[1m${pass} passed, ${fail} failed\x1b[0m`);
   process.exit(fail ? 1 : 0);

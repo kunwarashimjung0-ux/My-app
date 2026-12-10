@@ -6,7 +6,7 @@ on someone else's machine — because the thing you have is a phone.
 | # | Option | You need | Per video | Best for |
 |---|--------|----------|-----------|----------|
 | 1 | **GitHub Actions render** | the repo, a GitHub account | tap 5 fields, wait ~1 min, download | everyday use |
-| 2 | **Hosted app** (Render/Railway/Fly/VPS) | deploy once (10 min) | open a link, tap Render | showing it to people |
+| 2 | **Hosted app** (Vercel, Render, Railway, Fly, VPS) | deploy once (10 min) | open a link, tap Render | showing it to people |
 | 3 | **A friend's computer** | a friend, 15 min once | they run it, send the file | one-off |
 | 4 | **Python/Pydroid rewrite** | patience | slow, fragile | no |
 | 5 | **Termux on the phone** | 1.5 GB free, arm64 phone | 1–10 min at 40–80 % battery | offline |
@@ -72,6 +72,41 @@ The app is a normal Node server, so anywhere that runs a container runs it. A
 
 Free instances sleep after 15 minutes idle; the first load after that takes
 ~50 s to wake. Renders themselves work fine.
+
+### Vercel (serverless)
+
+Vercel is supported, but it is a different shape from a normal host and the
+app adapts to it automatically. `vercel.json` and `api/index.js` in the repo
+root are all that is needed — import the repo in Vercel and deploy, there is no
+build configuration to do by hand.
+
+What the port does, and why:
+
+| Serverless constraint | What the app does |
+|---|---|
+| Filesystem is read-only except `/tmp` | `BON_MEDIA_DIR` points `media/` at `/tmp`; renders are staged there |
+| No system ffmpeg | `ffmpeg-static` is a **required** dependency, so the binary ships in the bundle |
+| Two requests may hit different instances | The UI renders through `POST /api/render-stream`, which completes inside one request and streams the mp4 back |
+| 4.5 MB response cap | Streamed responses are exempt; the 6.3 MB master still downloads |
+| 300 s / 2 GB on Hobby | A 1080p render measures ~25–57 s, well inside the limit |
+| No `npm run ingest` step | `data/matches.json` (7 MB) ships in the function bundle |
+
+Set these if you want to change the defaults (all optional):
+
+| Variable | Default on Vercel | Meaning |
+|---|---|---|
+| `BON_DEFAULT_PRESET` | `standard` | preset the UI starts on |
+| `BON_MEDIA_DIR` | `/tmp/bon-media` | where renders and uploads are staged |
+| `BON_SYNC_RENDER` | `1` | render inside the request instead of polling |
+| `BON_MAX_RENDER_SECONDS` | `null` | informational cap shown by `/api/health` |
+
+**Trade-offs against the container options below.** Renders run on one shared
+vCPU, so `standard` feels slower than on a VPS, and the 4K `master` preset is
+not a good fit (it will usually exceed the memory and time budget). Crest and
+player uploads write to `/tmp`, so an upload can vanish between requests —
+uploaded artwork is only reliable on a persistent host. If you want the full
+app including uploads and 4K, use the Docker options; Vercel is the best choice
+for "open a link on my phone and get a 1080p video".
 
 ### Railway / Fly.io / any VPS
 

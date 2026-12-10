@@ -196,11 +196,20 @@ async function waitFor(fn, label, timeout = 15000) {
   await waitFor(() => $('done').classList.contains('show') || $('err').classList.contains('show'), 'render finish', 180000);
   check('render completes without an error banner', !$('err').classList.contains('show'),
     $('err').textContent);
-  check('download link points at the rendered file',
-    $('dl').getAttribute('href').startsWith('/media/bon-'), $('dl').getAttribute('href'));
+  // In serverless mode the file arrives as a blob: URL spanning this response
+  // instead of a /media path the server can serve later. Both are valid, so
+  // assert the shape the mode actually promises rather than hardcoding one.
+  const syncMode = !!(await (await fetch(`${BASE}/api/health`)).json()).syncRender;
+  // sync mode yields a blob: URL, or a data: URL where createObjectURL is
+  // missing (older webviews); poll mode yields a /media path served later
+  const urlOk = (u) => syncMode
+    ? (u.startsWith('blob:') || u.startsWith('data:'))
+    : u.startsWith('/media/bon-');
+  check('download link points at the rendered file', urlOk($('dl').getAttribute('href')),
+    `${syncMode ? 'sync' : 'poll'} ${$('dl').getAttribute('href')}`);
   check('result panel reports the render stats', /\d+ frames/.test($('doneMeta').textContent),
     $('doneMeta').textContent);
-  check('render output is attached to the player', $('vid').getAttribute('src').startsWith('/media/bon-'),
+  check('render output is attached to the player', urlOk($('vid').getAttribute('src')),
     $('vid').getAttribute('src'));
   check('render button is re-enabled', $('go').disabled === false);
 
