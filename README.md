@@ -172,6 +172,11 @@ screen (46 in the Premier League, 127 in the Champions League).
 **One match** — any meeting, told through the context that is actually knowable: where each
 club finished, the reverse fixture, the record either side, how rare the score was.
 
+**Goal race** — two clubs' goal totals climbing together, with the win-draw-loss ladder and every
+scoreline streaming past. This is the v08 format, but honest about its window: the reference claims
+446 v 442 over roughly a century, and openfootball has **no Spanish football before 2012-13**, so an
+El Clásico goal race is 2012–2026 (28 meetings, 43 v 56) and says so on screen.
+
 **Season recap** — one whole season in four beats, at 34 s.
 
 **Last to stay** — the whole field eliminated to one, by seasons or by points.

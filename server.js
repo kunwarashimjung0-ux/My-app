@@ -29,6 +29,7 @@ const TEMPLATES = {
   'season-recap': require('./templates/season-recap'),
   'last-to-stay': require('./templates/last-to-stay'),
   'most-beaten': require('./templates/most-beaten'),
+  'goal-race': require('./templates/goal-race'),
 };
 
 /**

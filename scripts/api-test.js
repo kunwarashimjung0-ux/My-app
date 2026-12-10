@@ -461,6 +461,46 @@ function draftSeason(d) { return d.match.season; }
   check('a themed winner card keeps its palette', ligaCard[0] > ligaCard[2] + 10,
     `rgb(${ligaCard})`);
 
+  /* ---- goal race (v08): twin goal totals with the result ladder ---- */
+  const gr = await (await fetch(
+    `${BASE}/api/preview?template=goal-race&comp=liga&a=Real%20Madrid&b=Barcelona`)).json();
+  check('goal race reports both goal totals', gr.aGoals === 25 && gr.bGoals === 40,
+    `${gr.aGoals}-${gr.bGoals}`);
+  check('goal race carries the win/draw/loss ladder',
+    gr.aWins === 4 && gr.draws === 4 && gr.bWins === 10,
+    `${gr.aWins}/${gr.draws}/${gr.bWins}`);
+  check('the W/D/L ladder adds up to the number of meetings',
+    gr.aWins + gr.draws + gr.bWins === gr.totalMatches,
+    `${gr.aWins}+${gr.draws}+${gr.bWins} vs ${gr.totalMatches}`);
+  check('the preview drops the enormous chip list', gr.chips === undefined, typeof gr.chips);
+  check('goal race is built for a Shorts-length runtime',
+    gr.duration <= 45 && gr.duration >= 20, `${gr.duration}s`);
+
+  // the goal totals must equal the sum of the individual scorelines. Checked
+  // against the stats layer directly, because the preview strips `chips`.
+  const h2hFull = require('../lib/stats').headToHead('Real Madrid', 'Barcelona', { comps: ['liga'] });
+  const summed = h2hFull.chips.reduce((acc, c) => ({
+    a: acc.a + c.aScore, b: acc.b + c.bScore,
+  }), { a: 0, b: 0 });
+  check('goal totals equal the sum of every scoreline',
+    summed.a === gr.aGoals && summed.b === gr.bGoals,
+    `${summed.a}-${summed.b}`);
+
+  // the progress counters are the single source of truth for bars AND ladder
+  const goalTpl = require('../templates/goal-race');
+  const grFull = require('../lib/stats').headToHead('Real Madrid', 'Barcelona', { comps: ['liga'] });
+  const tmA = goalTpl.timing(grFull, {});
+  const mid = goalTpl.totalsAfter(grFull, Math.floor(tmA.n / 2));
+  const end = goalTpl.totalsAfter(grFull, tmA.n);
+  check('the ladder is driven by the same counter as the bars',
+    mid.aw + mid.dr + mid.bw + (tmA.n - Math.floor(tmA.n / 2)) === tmA.n
+    && end.aw === grFull.aWins && end.bw === grFull.bWins,
+    `${end.aw}/${end.dr}/${end.bw}`);
+
+  const grFrame = await fetch(`${BASE}/api/frame?template=goal-race&comp=liga&a=Real%20Madrid&b=Barcelona&t=12`);
+  check('goal race renders a frame', grFrame.status === 200
+    && grFrame.headers.get('content-type') === 'image/png');
+
   const uclSeasons = await (await fetch(`${BASE}/api/seasons?comp=ucl`)).json();
   check('the Champions League still offers its seasons to the picker',
     uclSeasons.seasons.length === 15, `${uclSeasons.seasons.length}`);

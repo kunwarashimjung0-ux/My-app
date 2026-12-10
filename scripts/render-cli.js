@@ -39,6 +39,7 @@ function resolve(input) {
     'season-recap': require('../templates/season-recap'),
     'last-to-stay': require('../templates/last-to-stay'),
     'most-beaten': require('../templates/most-beaten'),
+    'goal-race': require('../templates/goal-race'),
   };
   const templateId = arg('--template', 'h2h-counter');
   // --comp picks the league; every league-wide reader below is scoped to it
@@ -88,7 +89,10 @@ function resolve(input) {
     process.exit(1);
   }
   const preset = arg('--preset', 'standard');
-  const bg = arg('--bg', 'midnight');
+  // no default here: leaving it unset lets lib/render pick the competition's
+  // own background. Defaulting to 'midnight' silently overrode the theme, so a
+  // La Liga video came out indigo.
+  const bg = arg('--bg', null);
   const audioName = arg('--audio', 'lofi');
   const question = arg('--question', 'DID YOU GUESS IT?');
   const out = arg('--out', null);
