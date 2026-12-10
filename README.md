@@ -177,6 +177,19 @@ scoreline streaming past. This is the v08 format, but honest about its window: t
 446 v 442 over roughly a century, and openfootball has **no Spanish football before 2012-13**, so an
 El Clásico goal race is 2012–2026 (28 meetings, 43 v 56) and says so on screen.
 
+**Country maze** *(reference v07)* — every nation that has played, as a field of 187 flags, filling
+worst-first while the leaders stay withheld. The reference was "194 nations as flags/particles"; the
+archive has **38,005 internationals from 1872 to 2026**, and 187 nations have played at least a
+century of matches, so the grid is exactly 17 x 11 and every tile is a real country. Flags are drawn
+as flat geometry: there is no colour emoji font in the render environment, so a flag emoji comes out
+as a tofu box (verified by rendering one). It ends on an honest tie — **Brazil and Germany, 583 wins
+each** — rather than picking a winner the record does not support.
+
+```bash
+npm run render -- --template country-maze
+# 34 s · 187 nations · 38,005 matches · 1872-2026
+```
+
 **Season recap** — one whole season in four beats, at 34 s.
 
 **Last to stay** — the whole field eliminated to one, by seasons or by points.

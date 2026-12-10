@@ -40,6 +40,7 @@ function resolve(input) {
     'last-to-stay': require('../templates/last-to-stay'),
     'most-beaten': require('../templates/most-beaten'),
     'goal-race': require('../templates/goal-race'),
+    'country-maze': require('../templates/country-maze'),
   };
   const templateId = arg('--template', 'h2h-counter');
   // --comp picks the league; every league-wide reader below is scoped to it
@@ -75,6 +76,7 @@ function resolve(input) {
   };
   const metricArg = arg('--metric', 'seasons');
   const h = none ? (template.META.dataset === 'elimination' ? stats.elimination(metricArg, comp)
+      : template.META.dataset === 'countries' ? stats.countryStandings({ min: 100 })
       : template.META.dataset === 'season' ? buildSeason()
       : template.META.dataset === 'records' ? stats.records(comp) : stats.allTimeTable(comp))
     : single ? (template.META.dataset === 'beaten'
@@ -94,7 +96,9 @@ function resolve(input) {
   // La Liga video came out indigo.
   const bg = arg('--bg', null);
   const audioName = arg('--audio', 'lofi');
-  const question = arg('--question', 'DID YOU GUESS IT?');
+  // No generic default: a template that ships its own hook (the country maze
+  // asks "who has won the most?") must not be handed "DID YOU GUESS IT?"
+  const question = arg('--question', null);
   const out = arg('--out', null);
 
   // Optional uploads, same pipeline as the web app:

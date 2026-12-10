@@ -505,6 +505,64 @@ function draftSeason(d) { return d.match.season; }
   check('the Champions League still offers its seasons to the picker',
     uclSeasons.seasons.length === 15, `${uclSeasons.seasons.length}`);
 
+  // ---- v07 country maze -------------------------------------------------
+  const cm = await (await fetch(`${BASE}/api/preview?template=country-maze`)).json();
+  check('country maze previews without a fixture', cm.template === 'country-maze');
+  check('the country field is the whole nation list, not a slice',
+    cm.previewTiles === 187, `${cm.previewTiles}`);
+  check('the preview ships the head of the table, not all 187 rows',
+    Array.isArray(cm.top) && cm.top.length === 8 && cm.field === undefined,
+    `top=${(cm.top || []).length}`);
+
+  // the tiles are 17 x 11, which only works if the grid covers the field
+  const cmTpl = require('../templates/country-maze');
+  check('every nation gets exactly one tile',
+    cmTpl.TILES === cm.previewTiles && cmTpl.COLS * cmTpl.ROWS === cmTpl.TILES,
+    `${cmTpl.COLS}x${cmTpl.ROWS}=${cmTpl.TILES} vs ${cm.previewTiles}`);
+
+  // 38,005 internationals; the standings must not invent or drop matches
+  const intlIdx = require('../lib/stats').meta().competitions.find((c) => c.id === 'intl');
+  check('the international archive is in the index',
+    intlIdx && intlIdx.matches === 38005, intlIdx && String(intlIdx.matches));
+  check('the country total matches the competition total',
+    cm.matches === intlIdx.matches, `${cm.matches} vs ${intlIdx.matches}`);
+  check('the country window starts in 1872, the first international',
+    cm.span && cm.span[0] === 1872, cm.span && String(cm.span[0]));
+
+  // standings are built from both ends of every fixture
+  const cs = require('../lib/stats').countryStandings({ min: 100 });
+  const brazil = cs.field.find((r) => r.team === 'Brazil');
+  const germany = cs.field.find((r) => r.team === 'Germany');
+  check('Brazil and Germany share the lead on wins',
+    brazil && germany && brazil.w === germany.w && brazil.rank === 1 && germany.rank === 2,
+    `${brazil && brazil.w} vs ${germany && germany.w}`);
+  check('a nation must clear the century of games to enter the field',
+    cs.field.every((r) => r.p >= 100) && cs.field.length === 187, `${cs.field.length}`);
+  check('win counts never exceed games played',
+    cs.field.every((r) => r.w <= r.p), 'ok');
+
+  const cmFrame = await fetch(`${BASE}/api/frame?template=country-maze&t=20`);
+  check('country maze renders a frame', cmFrame.status === 200
+    && cmFrame.headers.get('content-type') === 'image/png');
+
+  // the landmark dates the ingest used to get wrong: the parser assigns the
+  // header year, with no club-season rollover
+  const idxAll = require('../lib/stats');
+  // meetings() keeps the fixture's own home/away order, so the 6-3 is stored as
+  // "England 3-6 Hungary" — assert the match, not a particular column.
+  const engHun = idxAll.meetings('Hungary', 'England', ['intl'])
+    .find((m) => [m.hg, m.ag].sort((x, y) => y - x).join('-') === '6-3');
+  check('Hungary 6-3 England dates to 1953-11-25',
+    engHun && engHun.date === '1953-11-25', engHun && engHun.date);
+  const gerIta = idxAll.meetings('Germany', 'Italy', ['intl'])
+    .find((m) => m.hg === 3 && m.ag === 4);
+  check('the 1970 Game of the Century dates to 1970-06-17',
+    gerIta && gerIta.date === '1970-06-17', gerIta && gerIta.date);
+  const braGer = idxAll.meetings('Brazil', 'Germany', ['intl'])
+    .find((m) => m.hg === 1 && m.ag === 7);
+  check('Brazil 1-7 Germany dates to 2014-07-08',
+    braGer && braGer.date === '2014-07-08', braGer && braGer.date);
+
   console.log(`\n\x1b[1m${pass} passed, ${fail} failed\x1b[0m`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('HARNESS ERROR', e.message); process.exit(2); });

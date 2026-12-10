@@ -30,6 +30,7 @@ const TEMPLATES = {
   'last-to-stay': require('./templates/last-to-stay'),
   'most-beaten': require('./templates/most-beaten'),
   'goal-race': require('./templates/goal-race'),
+  'country-maze': require('./templates/country-maze'),
 };
 
 /**
@@ -66,6 +67,9 @@ function bundleFor(tpl, a, b, third, comp = 'pl') {
     if (tpl.META.dataset === 'elimination') {
       const metric = third === 'points' ? 'points' : 'seasons';
       return stats.elimination(metric, comp);
+    }
+    if (tpl.META.dataset === 'countries') {
+      return stats.countryStandings({ min: 100 });
     }
     if (tpl.META.dataset === 'season') {
       const list = stats.seasonList(comp);
@@ -220,6 +224,20 @@ function preview(req, res) {
         input: 'none',
         ...rest,
         seasonCount: stats.seasonList(comp).length,
+        duration: tpl.duration(full, {}),
+      });
+    }
+    if (tpl.META.dataset === 'countries') {
+      // the 187-row field is the whole payload; the preview needs the head and
+      // the size, not every nation, so it ships the top 8 and the counts
+      const { all, field, ...rest } = full;
+      return res.json({
+        template,
+        comp,
+        input: 'none',
+        ...rest,
+        top: field.slice(0, 8).map((r) => ({ team: r.team, w: r.w, p: r.p, rank: r.rank })),
+        previewTiles: field.length,
         duration: tpl.duration(full, {}),
       });
     }

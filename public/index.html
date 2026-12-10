@@ -106,7 +106,8 @@
   .types button[data-template="alltime-race"],
   .types button[data-template="record-breakers"],
   .types button[data-template="season-recap"],
-  .types button[data-template="last-to-stay"]{grid-column:1 / -1}
+  .types button[data-template="last-to-stay"],
+  .types button[data-template="country-maze"]{grid-column:1 / -1}
   .types button{
     display:block;text-align:left;padding:14px 16px;border-radius:12px;cursor:pointer;
     background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.09);
@@ -279,6 +280,9 @@
           </button>
           <button data-template="goal-race">
             <b>Goal race</b><span>Two clubs' goals, side by side</span>
+          </button>
+          <button data-template="country-maze">
+            <b>Country maze</b><span>Every nation, racing to most wins</span>
           </button>
         </div>
       </div>
@@ -906,6 +910,7 @@ function updateLeagueWide() {
   const beatenType = state.template === 'most-beaten';
   const seasonType = state.template === 'season-recap';
   const elimType = state.template === 'last-to-stay';
+  const countryType = state.template === 'country-maze';
   if (seasonType) loadSeasons();
   const seasonArg = seasonType && state.season ? `&season=${encodeURIComponent(state.season)}` : '';
   const metricArg = elimType ? `&season=${state.metric}` : '';
@@ -922,6 +927,7 @@ function updateLeagueWide() {
       if (beatenType) return renderBeatenSummary(d);
       if (seasonType) return renderSeasonSummary(d);
       if (elimType) return renderEliminationSummary(d);
+      if (countryType) return renderCountrySummary(d);
 
       const top = d.top || [];
       $('sA').textContent = top[0] ? top[0].pts : '–';
@@ -975,6 +981,35 @@ function renderBeatenSummary(d) {
     `${d.total} wins over ${d.opponentCount} opponents`,
     next ? `Next: ${next}` : null,
     `Top of the list is withheld — revealed in the pinned comment`,
+    `~${d.duration}s video`,
+  ].filter(Boolean).map((f) => `<span class="fact">${f}</span>`).join('');
+  $('warn').classList.remove('show');
+}
+
+/**
+ * The country maze: a world-wide field, so the summary reports the field size
+ * and the head of the table rather than a single fixture's scoreline.
+ */
+function renderCountrySummary(d) {
+  const top = d.top || [];
+  $('sA').textContent = d.previewTiles || top.length;
+  $('sD').textContent = (d.matches || 0).toLocaleString('en-GB');
+  $('sB').textContent = top[0] ? top[0].w : '–';
+  $('nA').textContent = 'nations';
+  $('nB').textContent = top[0] ? top[0].team.split(' ').pop() + ' wins' : 'top wins';
+  // no crests here: this is not a club, so both slots stay empty
+  $('capA').textContent = '';
+  $('capB').textContent = '';
+
+  $('barA').style.cssText = 'width:100%;background:#009c3b';
+  $('barD').style.cssText = 'width:100%;background:#7c4dff';
+  $('barB').style.cssText = 'width:100%;background:#ffd447';
+
+  const head = top.slice(0, 3).map((r) => `${r.team.split(' ').pop()} ${r.w}`).join(' · ');
+  const span = d.span ? `${d.span[0]}–${d.span[1]}` : '';
+  $('facts').innerHTML = [
+    `${d.previewTiles} nations, ${(d.matches || 0).toLocaleString('en-GB')} internationals${span ? ` since ${span[0]}` : ''}`,
+    head ? `Top: ${head}` : null,
     `~${d.duration}s video`,
   ].filter(Boolean).map((f) => `<span class="fact">${f}</span>`).join('');
   $('warn').classList.remove('show');
@@ -1163,7 +1198,8 @@ document.querySelectorAll('#typeSeg button').forEach((b) => {
     state.template = b.dataset.template;
     state.single = state.template === 'club-journey' || state.template === 'most-beaten';
     state.none = state.template === 'alltime-race' || state.template === 'record-breakers'
-      || state.template === 'season-recap' || state.template === 'last-to-stay';
+      || state.template === 'season-recap' || state.template === 'last-to-stay'
+      || state.template === 'country-maze';
     if (state.template === 'last-to-stay') applyMetricUI();
     state.meeting = state.template === 'match-deep-dive';
     state.meetingIdx = 0;

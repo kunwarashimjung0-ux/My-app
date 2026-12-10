@@ -450,6 +450,33 @@ async function waitFor(fn, label, timeout = 15000) {
     check('the La Liga race previews', $('summary').classList.contains('show') || !$('warn').classList.contains('show'));
   }
 
+  // ------------------------------------------------- v07 country maze in the UI
+  // Back to the Premier League first: the country field is world-wide, so it
+  // must work regardless of which league the picker is on.
+  const plBtn = doc.querySelector('#compSeg button[data-comp="pl"]');
+  if (plBtn) { plBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); await sleep(800); }
+
+  const cmBtn = doc.querySelector('#typeSeg button[data-template="country-maze"]');
+  check('the country maze has a button', !!cmBtn);
+  if (cmBtn) {
+    cmBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await sleep(1500);
+    check('the country maze becomes the active type',
+      doc.querySelector('#typeSeg button[data-template="country-maze"]').classList.contains('on'));
+    // a league-wide template must not demand a fixture before it can render
+    check('the country maze needs no fixture',
+      !$('go').disabled || $('summary').classList.contains('show'),
+      `go.disabled=${$('go').disabled}`);
+    check('the summary reports the nation field',
+      /nations/i.test($('summary').textContent) || /187/.test($('summary').textContent),
+      $('summary').textContent.replace(/\s+/g, ' ').slice(0, 90));
+    check('no club crest is demanded for a country field',
+      $('capA').textContent === '', $('capA').textContent.slice(0, 40));
+    const cmFrame = await fetch(`${BASE}/api/frame?template=country-maze&t=20`);
+    check('the country maze frame renders in the browser path', cmFrame.status === 200
+      && cmFrame.headers.get('content-type') === 'image/png');
+  }
+
   // ---------------------------------------------------------------- teardown
   dom.window.close();
 
