@@ -1,0 +1,32 @@
+{
+  "name": "balls-of-neon",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Make neon football data-videos for any two teams, export at full quality.",
+  "type": "commonjs",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "ingest": "node lib/ingest.js",
+    "dev": "node server.js",
+    "audio": "node scripts/make_audio.js",
+    "render": "node scripts/render-cli.js",
+    "stills": "node scripts/stills.js",
+    "test": "node scripts/browser-test.js",
+    "test:api": "node scripts/api-test.js",
+    "doctor": "node scripts/doctor.js"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.80",
+    "express": "^4.21.2"
+  },
+  "devDependencies": {
+    "jsdom": "^24.1.3"
+  },
+  "optionalDependencies": {
+    "ffmpeg-static": "^5.2.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,108 @@
+name: Render video
+
+# Render a video on GitHub's machines and download it — no install on your side.
+#
+#   1. Actions tab -> "Render video" -> Run workflow
+#   2. fill in the two clubs (nicknames work: "Spurs", "Man U")
+#   3. when it finishes, download the mp4 from the run's Artifacts section
+#
+# Or from the command line:
+#   gh workflow run render.yml -f team_a=Arsenal -f team_b="Man City" -f preset=standard
+
+on:
+  workflow_dispatch:
+    inputs:
+      team_a:
+        description: 'Team A (name, code or nickname — e.g. Arsenal, ARS, Spurs)'
+        required: true
+        default: 'Arsenal'
+      team_b:
+        description: 'Team B'
+        required: true
+        default: 'Manchester City'
+      preset:
+        description: 'Export quality'
+        required: true
+        default: 'standard'
+        type: choice
+        options: [mobile, draft, standard, platform, master]
+      bg:
+        description: 'Background'
+        required: true
+        default: 'midnight'
+        type: choice
+        options: [midnight, plum, abyss, ember]
+      question:
+        description: 'Closing question'
+        required: false
+        default: 'DID YOU GUESS IT?'
+      music:
+        description: 'Add the music bed'
+        required: true
+        default: 'yes'
+        type: choice
+        options: ['yes', 'no']
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # ffmpeg ships with ubuntu-latest, but pin it explicitly so the build is
+      # not at the mercy of the runner image
+      - name: Install ffmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -version | head -1
+
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+
+      - name: Preflight
+        run: npm run doctor
+
+      - name: Render
+        env:
+          TEAM_A: ${{ inputs.team_a }}
+          TEAM_B: ${{ inputs.team_b }}
+          PRESET: ${{ inputs.preset }}
+          BG: ${{ inputs.bg }}
+          QUESTION: ${{ inputs.question }}
+          MUSIC: ${{ inputs.music }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          AUDIO_FLAG="--audio lofi"
+          if [ "$MUSIC" = "no" ]; then AUDIO_FLAG="--audio none"; fi
+          SLUG_A=$(echo "$TEAM_A" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/-$//')
+          SLUG_B=$(echo "$TEAM_B" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/-$//')
+          OUT="out/${SLUG_A}-vs-${SLUG_B}-${PRESET}.mp4"
+          echo "Rendering $TEAM_A vs $TEAM_B at $PRESET -> $OUT"
+          node scripts/render-cli.js "$TEAM_A" "$TEAM_B" \
+            --preset "$PRESET" --bg "$BG" --question "$QUESTION" \
+            $AUDIO_FLAG --out "$OUT"
+          ls -lh out/
+
+      - name: Report
+        run: |
+          echo "### Rendered video" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "**${{ inputs.team_a }}** vs **${{ inputs.team_b }}** — ${{ inputs.preset }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          ls -lh out/*.mp4 | awk '{print "`"$9"` — "$5}' >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload video
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ github.run_number }}
+          path: out/*.mp4
+          retention-days: 30
