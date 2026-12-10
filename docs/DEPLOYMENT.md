@@ -27,8 +27,11 @@ is a GitHub rule, not a limitation of the app.
 
 1. Open the repo in the GitHub app or on github.com.
 2. **Actions → Render video → Run workflow**.
-3. Fill in the two clubs — full names, 3-letter codes or nicknames all work
-   (`Arsenal`, `ARS`, `Spurs`, `Man U`). Pick quality, background, music.
+3. Pick a **format**, then fill in the clubs — full names, 3-letter codes or
+   nicknames all work (`Arsenal`, `ARS`, `Spurs`, `Man U`). League-wide formats
+   (`country-maze`, `alltime-race`, `record-breakers`, `season-recap`,
+   `last-to-stay`) ignore the team fields, so you can leave them alone. Pick
+   quality, background, music, and optionally an end-card handle.
 4. Wait 45–90 s. The run goes green.
 5. Open the finished run → **Artifacts → video-N.zip** → download → the mp4
    inside opens in any phone player.
@@ -49,8 +52,8 @@ same render produced locally frame for frame. The 44 s includes checkout,
 `npm ci`, `npm run doctor`, 1080 frames, the ffmpeg encode and the upload.
 
 **Limits.** You cannot upload custom crests through the Actions form (text
-inputs only). Everything else — teams, preset, background, question, music — is
-available. 30-day artifact retention. Credentials never leave your account.
+inputs only). Everything else — format, teams, preset, background, question,
+music, end-card handle — is available. 30-day artifact retention. Credentials never leave your account.
 
 ---
 

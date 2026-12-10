@@ -80,6 +80,7 @@
   .results.open{display:block}
   .opt{display:flex;align-items:center;gap:10px;padding:9px 12px;cursor:pointer;font-size:13.5px}
   .opt:hover,.opt.active{background:rgba(255,255,255,.07)}
+  .optnote{color:rgba(255,255,255,.34);font-weight:500;text-transform:none;letter-spacing:0}
   .opt .chip{position:static;transform:none;width:26px;height:26px;font-size:9px;flex:0 0 auto}
   .opt small{margin-left:auto;color:var(--faint);font-size:11px;font-weight:600}
 
@@ -394,6 +395,11 @@
           <div class="label">Closing question</div>
           <input type="text" id="question" maxlength="42" value="DID YOU GUESS IT?" />
         </div>
+
+        <div class="field">
+          <div class="label">End card handle <span class="optnote">(optional)</span></div>
+          <input type="text" id="handle" maxlength="30" placeholder="@yourhandle" />
+        </div>
       </div>
 
       <div class="card">
@@ -501,7 +507,7 @@ const state = {
   a: null, b: null, dur: 0, t: 0,
   // null = "let the competition decide" (La Liga deep red, the cup cold blue);
   // picking a swatch sets an explicit value and wins from then on
-  bg: null, preset: 'standard', audio: 'lofi', question: 'DID YOU GUESS IT?',
+  bg: null, preset: 'standard', audio: 'lofi', question: 'DID YOU GUESS IT?', handle: '',
   teams: [], foc: null, idx: 0, job: null, poll: null, hasResult: false,
   // uploads
   crestA: null, crestB: null, preview: null,
@@ -1289,6 +1295,11 @@ document.querySelectorAll('#audioSeg button').forEach((b) => {
     state.audio = b.dataset.audio;
   };
 });
+$('handle').addEventListener('input', (e) => {
+  // kept as typed: a handle is not a headline, so no upper-casing
+  state.handle = e.target.value.trim().slice(0, 30);
+});
+
 $('question').addEventListener('input', (e) => {
   state.question = e.target.value.toUpperCase().slice(0, 42) || 'DID YOU GUESS IT?';
   e.target.value = state.question;
@@ -1317,7 +1328,8 @@ $('go').onclick = async () => {
         season: state.template === 'season-recap' ? state.season
           : state.template === 'last-to-stay' ? state.metric : undefined,
         preset: state.preset, bg: state.bg || undefined, audio: state.audio,
-        question: state.question, assets: assetMap(), players: playerList(),
+        question: state.question, handle: state.handle || null,
+        assets: assetMap(), players: playerList(),
       }),
     });
     const d = await r.json();

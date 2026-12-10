@@ -617,11 +617,39 @@ function draftSeason(d) { return d.match.season; }
   // ---- end card (report: "1.5s end card with handle" on every format) ----
   // It replaces the tail rather than appending, so template runtimes stay true.
   const R2 = require('../lib/render');
+  const TEMPLATES = {
+    'country-maze': require('../templates/country-maze'),
+    'alltime-race': require('../templates/alltime-race'),
+    'h2h-counter': require('../templates/h2h-counter'),
+  };
   const END_CARD_FOR = R2.__endCardSeconds;
   const tplDur = require('../templates/country-maze').duration(cmStandings);
   check('an end card does not lengthen the file',
     tplDur === 34, `${tplDur}s`);
   check('the end card occupies only the final 1.5s', END_CARD_FOR === 1.5, `${END_CARD_FOR}s`);
+
+  // ---- deploy path ------------------------------------------------------
+  // The GitHub Actions form is the only route that works with nothing
+  // installed, so every format must be reachable from it: a league-wide
+  // template has to accept EMPTY team fields rather than demanding a fixture.
+  for (const [tpl, needsTeams] of [['country-maze', false], ['alltime-race', false], ['h2h-counter', true]]) {
+    const kind = (TEMPLATES[tpl].META && TEMPLATES[tpl].META.input) || 'pair';
+    check(`${tpl} declares how many teams it needs`,
+      (kind === 'none') === !needsTeams, `${tpl} -> ${kind}`);
+  }
+
+  // the handle must survive the round trip into a render job, or the end card
+  // is unreachable without a terminal
+  const jobRes = await fetch(`${BASE}/api/render`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      template: 'country-maze', preset: 'mobile', handle: '@testhandle',
+    }),
+  });
+  const jobBody = await jobRes.json();
+  check('a render job accepts an end card handle without a fixture',
+    jobRes.ok && !!jobBody.id, JSON.stringify(jobBody).slice(0, 80));
 
   console.log(`\n\x1b[1m${pass} passed, ${fail} failed\x1b[0m`);
   process.exit(fail ? 1 : 0);

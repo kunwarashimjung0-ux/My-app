@@ -12,14 +12,33 @@ name: Render video
 on:
   workflow_dispatch:
     inputs:
-      team_a:
-        description: 'Team A (name, code or nickname — e.g. Arsenal, ARS, Spurs)'
+      template:
+        description: 'Format'
         required: true
+        default: 'h2h-counter'
+        type: choice
+        options:
+          - h2h-counter
+          - goal-race
+          - most-beaten
+          - club-journey
+          - alltime-race
+          - record-breakers
+          - season-recap
+          - last-to-stay
+          - country-maze
+      team_a:
+        description: 'Team A — needed by pair and single formats (Arsenal, ARS, Spurs)'
+        required: false
         default: 'Arsenal'
       team_b:
-        description: 'Team B'
-        required: true
+        description: 'Team B — pair formats only'
+        required: false
         default: 'Manchester City'
+      handle:
+        description: 'End card handle (leave blank for no end card)'
+        required: false
+        default: ''
       preset:
         description: 'Export quality'
         required: true
@@ -71,8 +90,10 @@ jobs:
 
       - name: Render
         env:
+          TEMPLATE: ${{ inputs.template }}
           TEAM_A: ${{ inputs.team_a }}
           TEAM_B: ${{ inputs.team_b }}
+          HANDLE: ${{ inputs.handle }}
           PRESET: ${{ inputs.preset }}
           BG: ${{ inputs.bg }}
           QUESTION: ${{ inputs.question }}
@@ -82,20 +103,26 @@ jobs:
           mkdir -p out
           AUDIO_FLAG="--audio lofi"
           if [ "$MUSIC" = "no" ]; then AUDIO_FLAG="--audio none"; fi
-          SLUG_A=$(echo "$TEAM_A" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/-$//')
-          SLUG_B=$(echo "$TEAM_B" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/-$//')
-          OUT="out/${SLUG_A}-vs-${SLUG_B}-${PRESET}.mp4"
-          echo "Rendering $TEAM_A vs $TEAM_B at $PRESET -> $OUT"
-          node scripts/render-cli.js "$TEAM_A" "$TEAM_B" \
+          HANDLE_FLAG=""
+          if [ -n "$HANDLE" ]; then HANDLE_FLAG="--handle $HANDLE"; fi
+          SLUG_A=$(echo "${TEAM_A:-none}" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/-$//')
+          SLUG_B=$(echo "${TEAM_B:-none}" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/-$//')
+          OUT="out/${TEMPLATE}-${SLUG_A}-${SLUG_B}-${PRESET}.mp4"
+          echo "Rendering $TEMPLATE at $PRESET -> $OUT"
+          # The CLI decides how many teams a format needs from its own META, so
+          # league-wide formats can be given none at all. Pass empties rather
+          # than dropping the args, so argv positions stay predictable.
+          node scripts/render-cli.js "${TEAM_A:-}" "${TEAM_B:-}" \
+            --template "$TEMPLATE" \
             --preset "$PRESET" --bg "$BG" --question "$QUESTION" \
-            $AUDIO_FLAG --out "$OUT"
+            $HANDLE_FLAG $AUDIO_FLAG --out "$OUT"
           ls -lh out/
 
       - name: Report
         run: |
           echo "### Rendered video" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "**${{ inputs.team_a }}** vs **${{ inputs.team_b }}** — ${{ inputs.preset }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "**${{ inputs.template }}** (${{ inputs.team_a }} / ${{ inputs.team_b }}) — ${{ inputs.preset }}" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           ls -lh out/*.mp4 | awk '{print "`"$9"` — "$5}' >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"

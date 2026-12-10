@@ -429,6 +429,9 @@ app.post('/api/render', (req, res) => {
   const {
     a, b, preset = 'standard', bg = 'midnight', template = 'h2h-counter',
     audio = 'lofi', question = 'DID YOU GUESS IT?', watermark = 'BALLS OF NEON',
+    // handle turns on the 1.5s end card; without it the video keeps the
+    // template's own last beat
+    handle = null,
     assets = {}, players = [],
   } = req.body || {};
 
@@ -465,7 +468,10 @@ app.post('/api/render', (req, res) => {
     bg,
     audio: audioArg,
     assets,
-    credits: { question, watermark, features: pair && Array.isArray(players) ? players : [] },
+    credits: {
+      question, watermark, handle,
+      features: pair && Array.isArray(players) ? players : [],
+    },
     onProgress: (p) => { job.progress = p; },
   })
     .then((r) => { Object.assign(job, { state: 'done', result: r }); })
