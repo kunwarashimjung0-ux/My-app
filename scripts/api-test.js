@@ -691,6 +691,22 @@ function draftSeason(d) { return d.match.season; }
     !streamed || !fs.existsSync(path.join(R.OUT_DIR, streamed[1])),
     streamed ? streamed[1] : 'no filename');
 
+  // A bundled binary that exists but cannot execute must not be used. On a
+  // serverless host an install script that never ran leaves exactly that:
+  // a file that is there and a render that dies at the last step.
+  const { execFileSync: _x } = require('child_process');
+  const brokenBin = path.join(require('os').tmpdir(), 'bon-broken-ffmpeg');
+  fs.writeFileSync(brokenBin, '#!/bin/sh\nexit 127\n', { mode: 0o755 });
+  const ffProbeOut = _x(process.execPath, ['-e', `
+    process.env.FFMPEG_PATH = ${JSON.stringify(brokenBin)};
+    const f = require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'ffmpeg'))});
+    const p = f.find();
+    process.stdout.write(JSON.stringify({ path: p, ok: /ffmpeg version/.test(f.version() || '') }));
+  `], { encoding: 'utf8' });
+  const broken = JSON.parse(ffProbeOut);
+  check('a binary that exists but cannot run is skipped',
+    broken.path !== brokenBin && broken.ok, `${broken.path} ok=${broken.ok}`);
+
   console.log(`\n\x1b[1m${pass} passed, ${fail} failed\x1b[0m`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('HARNESS ERROR', e.message); process.exit(2); });

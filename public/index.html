@@ -1459,6 +1459,17 @@ function fail(msg) {
   // renders inside the POST and streams the file back. Ask the server which
   // mode it is in rather than guessing from the hostname.
   state.syncRender = !!h.syncRender;
+  // A host without a working ffmpeg can browse and preview, but every render
+  // would fail at the last step. Say so up front instead of letting people
+  // build a video and hit an error after the wait.
+  state.canRender = !!h.ffmpeg;
+  if (!state.canRender) {
+    const w = $('warn');
+    w.textContent = 'This deployment has no working ffmpeg, so it can preview but not render.';
+    w.classList.add('show');
+    $('go').disabled = true;
+    $('go').title = 'no ffmpeg on this host';
+  }
   $('statusText').textContent = h.data
     ? `${h.data.matchCount.toLocaleString()} matches · ${h.data.seasonCount} seasons`
     : 'data not ingested';
