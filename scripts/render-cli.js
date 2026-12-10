@@ -103,6 +103,8 @@ function resolve(input) {
   // No generic default: a template that ships its own hook (the country maze
   // asks "who has won the most?") must not be handed "DID YOU GUESS IT?"
   const question = arg('--question', null);
+  // sign-off handle; setting it replaces the last 1.5s with an end card
+  const handle = arg('--handle', null);
   const out = arg('--out', null);
 
   // Optional uploads, same pipeline as the web app:
@@ -169,7 +171,7 @@ function resolve(input) {
     bg,
     audio: bed && fs.existsSync(bed) ? { path: bed } : null,
     assets,
-    credits: { question, features: players },
+    credits: { question, handle, features: players },
     dither,
     onProgress: (p) => {
       const pct = Math.round(p * 100);

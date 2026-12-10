@@ -614,6 +614,15 @@ function draftSeason(d) { return d.match.season; }
   check('every render credits the public-domain source',
     /openfootball/.test(h2hMeta.description) && /public domain/.test(h2hMeta.description));
 
+  // ---- end card (report: "1.5s end card with handle" on every format) ----
+  // It replaces the tail rather than appending, so template runtimes stay true.
+  const R2 = require('../lib/render');
+  const END_CARD_FOR = R2.__endCardSeconds;
+  const tplDur = require('../templates/country-maze').duration(cmStandings);
+  check('an end card does not lengthen the file',
+    tplDur === 34, `${tplDur}s`);
+  check('the end card occupies only the final 1.5s', END_CARD_FOR === 1.5, `${END_CARD_FOR}s`);
+
   console.log(`\n\x1b[1m${pass} passed, ${fail} failed\x1b[0m`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('HARNESS ERROR', e.message); process.exit(2); });
