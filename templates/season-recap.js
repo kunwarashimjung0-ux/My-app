@@ -326,11 +326,7 @@ function draw(ctx, t, rec, opts = {}) {
     // labels and collided with them
     ctx.save();
     ctx.globalAlpha = T.easeOut(np);
-    const base = ctx.createLinearGradient(0, 0, T.W * 0.5, T.H);
-    base.addColorStop(0, 'rgba(9,7,20,1)');
-    base.addColorStop(0.55, 'rgba(17,11,36,1)');
-    base.addColorStop(1, 'rgba(24,10,34,1)');
-    ctx.fillStyle = base;
+    ctx.fillStyle = D.wash(ctx, opts.bg);
     ctx.fillRect(0, 0, T.W, T.H);
 
     ctx.textAlign = 'center';

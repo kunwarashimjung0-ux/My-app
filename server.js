@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const stats = require('./lib/stats');
 const images = require('./lib/images');
 const R = require('./lib/render');
+const T = require('./lib/theme');
 const { club, shortDisplay, fromNickname, NICKS } = require('./lib/clubs');
 const ffmpeg = require('./lib/ffmpeg');
 
@@ -333,7 +334,7 @@ app.get('/api/seasons', (req, res) => {
 /** A single frame as PNG — powers the scrubber preview. */
 app.get('/api/frame', async (req, res) => {
   try {
-    const { a, b, t = '0', bg = 'midnight', template = 'h2h-counter', question } = req.query;
+    const { a, b, t = '0', template = 'h2h-counter', question } = req.query;
     let assets = {}; let players = [];
     try { if (req.query.assets) assets = JSON.parse(req.query.assets); } catch { /* ignore */ }
     try { if (req.query.players) players = JSON.parse(req.query.players); } catch { /* ignore */ }
@@ -346,6 +347,9 @@ app.get('/api/frame', async (req, res) => {
     if (kind !== 'none' && !ra) return res.status(400).json({ error: 'unknown_team' });
     if (pair && !rb) return res.status(400).json({ error: 'unknown_team' });
     const comp = compOf(req.query.comp);
+    // an explicit bg wins; otherwise the competition's own background applies,
+    // exactly as lib/render.js does it for the finished video
+    const bg = req.query.bg || T.BG_FOR_COMP[comp] || 'midnight';
     const h = bundleFor(tpl, ra, rb, req.query.season || req.query.meeting, comp);
     if (!h) return res.status(404).json({ error: 'no_meetings' });
     const dur = tpl.duration(h, { features: pair ? players : [] });

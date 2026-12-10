@@ -239,12 +239,14 @@ function draw(ctx, t, elim, opts = {}) {
       });
     }
 
-    // the number to beat is what the next club out would have to beat: the
-    // LOWEST score still standing. survivors are ordered best-first, so that is
-    // the last element. Reading the first element instead showed the leader's
-    // score, which never moves and reads as broken.
+    // The number to beat is what the next club out would have to beat: the
+    // LOWEST score still standing. elim.order is worst-first (that is the
+    // elimination order), so slice(cut) keeps that order and the weakest club
+    // still standing is survivors[0]. Reading the last element showed the
+    // current LEADER — so the readout said "Barcelona 9" while Barcelona was
+    // winning, which made the countdown look broken.
     if (survivors.length > 1) {
-      const weakest = survivors[survivors.length - 1];
+      const weakest = survivors[0];
       ctx.textAlign = 'center';
       ctx.font = `700 15px ${T.FONT.bold}`;
       ctx.fillStyle = 'rgba(255,255,255,0.3)';
@@ -269,11 +271,9 @@ function draw(ctx, t, elim, opts = {}) {
     // The base is painted at full opacity BEFORE any fade, so the outgoing ring
     // and its readouts can never ghost through the winner card. Fading the base
     // with everything else was showing the old numbers underneath.
-    const base = ctx.createLinearGradient(0, 0, T.W * 0.5, T.H);
-    base.addColorStop(0, 'rgba(9,7,20,1)');
-    base.addColorStop(0.55, 'rgba(17,11,36,1)');
-    base.addColorStop(1, 'rgba(24,10,34,1)');
-    ctx.fillStyle = base;
+    // Opaque wash so the outgoing ring cannot ghost through, in the palette of
+    // THIS video — otherwise a deep-red La Liga reveal snaps back to indigo.
+    ctx.fillStyle = D.wash(ctx, opts.bg);
     ctx.fillRect(0, 0, T.W, T.H);
 
     ctx.save();
@@ -300,16 +300,32 @@ function draw(ctx, t, elim, opts = {}) {
     ctx.fillStyle = '#ffffff';
     ctx.fillText(name, T.W / 2, 1052);
 
+    // Several clubs can survive every season in the data. When that happens the
+    // honest card is the shared record plus who else is level, not a silent
+    // tie-break dressed up as a solo winner.
+    const tied = elim.tieCount > 1;
     ctx.font = `800 30px ${T.FONT.black}`;
     ctx.fillStyle = '#ffd447';
-    ctx.fillText(`${w.score} ${elim.unit}`, T.W / 2, 1126);
+    ctx.fillText(tied ? `= ${w.score} ${elim.unit}` : `${w.score} ${elim.unit}`, T.W / 2, 1126);
 
     ctx.font = `600 21px ${T.FONT.semi}`;
     ctx.fillStyle = 'rgba(255,255,255,0.34)';
     ctx.fillText(
-      `${w.titles} TITLES · BEST FINISH ${ord(w.best)} · ${w.seasons} SEASONS`,
+      tied
+        ? `JOINT RECORD WITH ${elim.tieCount - 1} OTHER${elim.tieCount > 2 ? 'S' : ''}`
+        : `${w.titles} TITLES · BEST FINISH ${ord(w.best)} · ${w.seasons} SEASONS`,
       T.W / 2, 1186,
     );
+
+    if (tied) {
+      // name the clubs that share it, so the video never overstates one club
+      const others = elim.tied.slice(1).map((r) => shortDisplay(r.team));
+      const shown = others.slice(0, 4).join(' · ') + (others.length > 4 ? ` +${others.length - 4}` : '');
+      const line = fitText(ctx, shown, 19, 26, T.W - 180, T.FONT.semi);
+      ctx.font = `600 ${line}px ${T.FONT.semi}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.3)';
+      ctx.fillText(shown, T.W / 2, 1232);
+    }
 
     ctx.font = `700 24px ${T.FONT.bold}`;
     ctx.fillStyle = 'rgba(255,255,255,0.62)';

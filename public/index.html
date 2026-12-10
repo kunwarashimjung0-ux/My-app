@@ -492,7 +492,9 @@ const state = {
   season: null, seasons: [], metric: 'seasons',
   comp: 'pl',
   a: null, b: null, dur: 0, t: 0,
-  bg: 'midnight', preset: 'standard', audio: 'lofi', question: 'DID YOU GUESS IT?',
+  // null = "let the competition decide" (La Liga deep red, the cup cold blue);
+  // picking a swatch sets an explicit value and wins from then on
+  bg: null, preset: 'standard', audio: 'lofi', question: 'DID YOU GUESS IT?',
   teams: [], foc: null, idx: 0, job: null, poll: null, hasResult: false,
   // uploads
   crestA: null, crestB: null, preview: null,
@@ -1116,7 +1118,7 @@ function loadFrame() {
     const aArg = state.none ? '' : `&a=${encodeURIComponent(state.a.name)}`;
     const bArg = (state.single || state.none) ? '' : `&b=${encodeURIComponent(state.b.name)}`;
     const url = `/api/frame?template=${state.template}${aArg}${bArg}` +
-      `&t=${state.t.toFixed(2)}&bg=${state.bg}&question=${encodeURIComponent(state.question)}` +
+      `&t=${state.t.toFixed(2)}&bg=${state.bg || ''}&question=${encodeURIComponent(state.question)}` +
       `&assets=${encodeURIComponent(JSON.stringify(assetMap()))}` +
       `&players=${encodeURIComponent(JSON.stringify((state.single || state.none) ? [] : playerList()))}`;
     const img = $('frame');
@@ -1275,7 +1277,7 @@ $('go').onclick = async () => {
         meeting: state.meeting ? state.meetingIdx : undefined,
         season: state.template === 'season-recap' ? state.season
           : state.template === 'last-to-stay' ? state.metric : undefined,
-        preset: state.preset, bg: state.bg, audio: state.audio,
+        preset: state.preset, bg: state.bg || undefined, audio: state.audio,
         question: state.question, assets: assetMap(), players: playerList(),
       }),
     });

@@ -5,6 +5,9 @@
  *   npm run test:api
  */
 const BASE = process.env.BASE || 'http://localhost:3000';
+// canvas helpers are optional; the colour checks skip cleanly without them
+const loadImageFn = () => require('@napi-rs/canvas').loadImage;
+const createCanvasFn = () => require('@napi-rs/canvas').createCanvas;
 let pass = 0, fail = 0;
 const check = (n, c, d = '') => {
   if (c) { pass++; console.log(`  \x1b[32m✓\x1b[0m ${n}`); }
@@ -221,6 +224,32 @@ function draftSeason(d) { return d.match.season; }
   check('last to stay renders a frame', elimFrame.status === 200
     && elimFrame.headers.get('content-type') === 'image/png');
 
+  // "Most seasons" is a survival metric and clubs DO tie at the top. The video
+  // must report the shared record instead of inventing a solo winner.
+  check('a tied survival record is reported as a tie',
+    elim.tieCount === 6 && elim.tied.length === 6
+    && elim.tied.every((r) => r.score === elim.winner.score),
+    `${elim.tieCount} clubs on ${elim.winner.score}`);
+  check('every club level with the winner is named',
+    elim.tied.some((r) => r.team === 'Arsenal') && elim.tied.some((r) => r.team === 'Everton'),
+    elim.tied.map((r) => r.team).join(', '));
+  // runnerUp must be the best club OUTSIDE the tie, not a co-leader
+  check('the runner-up is the first club below the tie',
+    elim.runnerUp.score < elim.winner.score,
+    `${elim.runnerUp.team} ${elim.runnerUp.score}`);
+
+  // The elimination order is worst-first, so the club next to go out is the
+  // lowest score still standing. It used to read the leader instead.
+  const ligaElim = await (await fetch(
+    `${BASE}/api/preview?template=last-to-stay&comp=liga`)).json();
+  check('La Liga has its own field', ligaElim.count === 38 && ligaElim.comp === 'liga',
+    `${ligaElim.count} clubs`);
+  check('La Liga survival is shared five ways', ligaElim.tieCount === 5,
+    `${ligaElim.tieCount}`);
+  check('the next club out is measured against the elimination order',
+    ligaElim.previewOrder[0].score === Math.min(...ligaElim.previewOrder.map((r) => r.score)),
+    `first=${ligaElim.previewOrder[0].team} ${ligaElim.previewOrder[0].score}`);
+
   /* ---- most beaten: one club's ladder ---- */
   const beatenFrame = await fetch(`${BASE}/api/frame?template=most-beaten&a=Arsenal&t=8`);
   check('most beaten renders a frame', beatenFrame.status === 200
@@ -403,6 +432,34 @@ function draftSeason(d) { return d.match.season; }
   check('a cup season recap is refused with a reason',
     cupRecap.status === 404 && cupRecapBody.error === 'no_dataset'
     && /cup/i.test(cupRecapBody.message), cupRecapBody.message);
+
+  // Each competition carries its own look. La Liga is deep red, the European
+  // Cup cold blue, the Premier League the indigo house colours. An explicit bg
+  // must still win, and the card washes must follow the palette (they used to
+  // hardcode indigo and snap back mid-fade).
+  const corner = async (url) => {
+    const buf = Buffer.from(await (await fetch(url)).arrayBuffer());
+    const img = await (loadImageFn())(buf);
+    const c = createCanvasFn()(img.width, img.height);
+    const x = c.getContext('2d');
+    x.drawImage(img, 0, 0);
+    return Array.from(x.getImageData(30, 30, 1, 1).data).slice(0, 3);
+  };
+  const plTone = await corner(`${BASE}/api/frame?template=last-to-stay&comp=pl&t=2`);
+  const ligaTone = await corner(`${BASE}/api/frame?template=last-to-stay&comp=liga&t=2`);
+  const uclTone = await corner(`${BASE}/api/frame?template=last-to-stay&comp=ucl&t=2`);
+  check('La Liga defaults to the deep-red theme', ligaTone[0] > ligaTone[2] + 6,
+    `rgb(${ligaTone})`);
+  check('the Premier League keeps the indigo house theme', plTone[2] > plTone[0],
+    `rgb(${plTone})`);
+  check('the Champions League reads cold blue', uclTone[2] >= uclTone[0],
+    `rgb(${uclTone})`);
+  const forced = await corner(`${BASE}/api/frame?template=last-to-stay&comp=liga&bg=midnight&t=2`);
+  check('an explicit background overrides the competition default',
+    Math.abs(forced[2] - ligaTone[2]) > 3, `rgb(${forced}) vs rgb(${ligaTone})`);
+  const ligaCard = await corner(`${BASE}/api/frame?template=last-to-stay&comp=liga&t=21`);
+  check('a themed winner card keeps its palette', ligaCard[0] > ligaCard[2] + 10,
+    `rgb(${ligaCard})`);
 
   const uclSeasons = await (await fetch(`${BASE}/api/seasons?comp=ucl`)).json();
   check('the Champions League still offers its seasons to the picker',
