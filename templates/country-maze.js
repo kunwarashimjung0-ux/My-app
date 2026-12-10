@@ -44,10 +44,10 @@ const G = {
   gridLeft: 58,
   gridRight: 1022,
   ladderTop: 1272,      // five 54px rungs end at 1560
-  verdictY: 1650,
-  verdictSubY: 1704,
-  questionY: 1772,
-  footY: 1852,
+  verdictY: 1622,
+  verdictSubY: 1684,
+  questionY: 1760,
+  footY: 1848,
 };
 
 const TARGET = 34;
@@ -70,16 +70,26 @@ const TILES = COLS * ROWS;
 
 function timing(st, opts = {}) {
   const n = Math.min(st.field.length, TILES);
-  const intro = 2.2;
-  // A 187-tile field needs a quick cadence or the video is a slideshow; 34 s
-  // total is the same short-length target v08 was cut back to.
-  const fill = 16.5;
+  const intro = 2.0;
+  // The field is the motion. First cut ended the fill at 18.7 s and then held a
+  // frozen frame for 15.3 s — 45% of the video — which is exactly the
+  // "near-static" defect the report graded High on v05. The fill now runs to
+  // 23 s and a staggered cascade of the leaders carries the last third.
+  const fill = 21.0;
   const fillStart = intro;
   const fillEnd = fillStart + fill;
-  // the leaders climb their ladder while the field is still filling
-  const ladderStart = fillStart + fill * 0.45;
-  const finalStart = fillEnd + 0.7;
-  return { total: TARGET, intro, fillStart, fillEnd, fill, ladderStart, finalStart, n };
+  const ladderStart = fillStart + fill * 0.40;
+  // ranks 1-5 land one after another, so something is always arriving
+  // Placed to run right up to the verdict: the first attempt finished the
+  // cascade at 26.2 s and then sat still for four seconds.
+  const cascadeStart = fillEnd + 1.0;
+  const cascadeStep = 1.25;
+  const finalStart = cascadeStart + cascadeStep * 5;
+  const settleStart = finalStart + 1.2;
+  return {
+    total: TARGET, intro, fillStart, fillEnd, fill,
+    ladderStart, cascadeStart, cascadeStep, finalStart, settleStart, n,
+  };
 }
 
 const duration = (st, opts = {}) => timing(st, opts).total;
@@ -367,12 +377,21 @@ function draw(ctx, t, st, opts = {}) {
       let ap;
       if (live) {
         ap = T.clamp((t - tm.fillStart) / 0.7);
+      } else if (lit >= tm.n) {
+        // field complete: the real top five arrive one at a time, which is what
+        // keeps the last seconds moving instead of freezing on a finished card
+        const k = Math.max(0, i - 1);            // row 0 is rank 1
+        ap = T.clamp((t - (tm.cascadeStart + k * tm.cascadeStep)) / 0.45);
       } else {
         const need = (i / growth);
         ap = need <= 1 ? T.clamp((lit / Math.max(tm.n, 1) - (need * 0.2)) * 12) : 0;
       }
       if (ap <= 0) continue;
-      const y = G.ladderTop + i * rowH2;
+
+      // rows already on screen drift up a touch as later ones take their place,
+      // so the block never sits perfectly still
+      const settle = lit >= tm.n ? 0 : T.easeOut(T.clamp((t - tm.ladderStart) / 4)) * 6;
+      const y = G.ladderTop + i * rowH2 + (settle || 0);
       ctx.save();
       ctx.globalAlpha = ap;
 
@@ -431,9 +450,9 @@ function draw(ctx, t, st, opts = {}) {
       ctx.globalAlpha = qp * 0.5;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = `700 24px ${T.FONT.bold}`;
-      ctx.fillStyle = 'rgba(255,255,255,0.6)';
-      ctx.fillText(opts.question || QUESTION, T.W / 2, G.verdictY + 60);
+      ctx.font = `700 31px ${T.FONT.bold}`;
+      ctx.fillStyle = 'rgba(255,255,255,0.62)';
+      ctx.fillText(opts.question || QUESTION, T.W / 2, G.verdictY + 74);
       ctx.restore();
     }
   }
@@ -451,22 +470,62 @@ function draw(ctx, t, st, opts = {}) {
     const verdict = tie
       ? `${top[0].team.toUpperCase()} = ${top[1].team.toUpperCase()}`
       : `${(top[0] || {}).team ? top[0].team.toUpperCase() : ''} WINS`;
-    ctx.font = `800 46px ${T.FONT.black}`;
-    const vs = fitText(ctx, verdict, 800, 46, T.W - 130, T.FONT.black);
+    // 46px was 15px at 360p — under the report's legibility bar even for a
+    // headline. 54px is 18px at 360p and still fits "BRAZIL = GERMANY".
+    ctx.font = `800 54px ${T.FONT.black}`;
+    const vs = fitText(ctx, verdict, 800, 54, T.W - 130, T.FONT.black);
     ctx.font = `800 ${vs}px ${T.FONT.black}`;
     ctx.fillStyle = '#ffd447';
     ctx.fillText(verdict, T.W / 2, G.verdictY);
 
-    ctx.font = `600 24px ${T.FONT.semi}`;
-    ctx.fillStyle = 'rgba(255,255,255,0.44)';
+    ctx.font = `600 30px ${T.FONT.semi}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.52)';
     const sub = tie
       ? `${top[0].w} WINS EACH · ${top[0].p} AND ${top[1].p} GAMES`
       : `${top[0].w} WINS FROM ${top[0].p} GAMES`;
     ctx.fillText(sub, T.W / 2, G.verdictSubY);
 
-    ctx.font = `700 22px ${T.FONT.bold}`;
-    ctx.fillStyle = 'rgba(255,255,255,0.56)';
+    // the CTA is the point of the video; 22px read as 7px on a phone
+    ctx.font = `700 33px ${T.FONT.bold}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.72)';
     ctx.fillText(opts.question || QUESTION, T.W / 2, G.questionY);
+    ctx.restore();
+  }
+
+  /* ---------------- the settle ---------------- */
+  // Without this the last ~5 s were a still image. A slow pulse rings the
+  // champion's tile while a sheen breathes over the question, so the frame
+  // keeps moving while the viewer reads the answer.
+  if (t >= tm.settleStart) {
+    const pulse = 0.5 + 0.5 * Math.sin((t - tm.settleStart) * 3.1);
+    const leadRec = st.field[0];
+    if (leadRec) {
+      const cw2 = (G.gridRight - G.gridLeft - 8 * (COLS - 1)) / COLS;
+      const rh = (G.gridBottom - G.gridTop - 8 * (ROWS - 1)) / ROWS;
+      for (let i = 0; i < TILES; i++) {
+        const rec = field[i];
+        if (!rec || rec.team !== leadRec.team) continue;
+        const cx = G.gridLeft + (i % COLS) * (cw2 + 8) + cw2 / 2;
+        const cy = G.gridTop + Math.floor(i / COLS) * (rh + 8) + rh * 0.45;
+        D.glow(ctx, cx, cy, 34 + pulse * 16, `rgba(255,212,71,${(0.10 + pulse * 0.16).toFixed(3)})`);
+        break;
+      }
+    }
+    // Pulse the EXISTING question rather than drawing a second copy: two
+    // overlapping runs read as "WHO WHO HAS WON THE MOST? OST?".
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `700 33px ${T.FONT.bold}`;
+    const qTxt = opts.question || QUESTION;
+    const qw = ctx.measureText(qTxt).width;
+    const qg = ctx.createLinearGradient(T.W / 2 - qw / 2, 0, T.W / 2 + qw / 2, 0);
+    const shift = (pulse - 0.5) * 0.5;
+    qg.addColorStop(Math.max(0, shift), 'rgba(255,255,255,0.55)');
+    qg.addColorStop(Math.min(1, 0.45 + shift), 'rgba(255,212,71,0.95)');
+    qg.addColorStop(1, 'rgba(255,255,255,0.55)');
+    ctx.fillStyle = qg;
+    ctx.fillText(qTxt, T.W / 2, G.questionY);
     ctx.restore();
   }
 
@@ -474,8 +533,8 @@ function draw(ctx, t, st, opts = {}) {
   D.withFade(ctx, T.win(t, 0.6, 1.4), 0, () => {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `600 18px ${T.FONT.semi}`;
-    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    ctx.font = `600 21px ${T.FONT.semi}`;
+    ctx.fillStyle = 'rgba(255,255,255,0.34)';
     ctx.fillText(`${opts.watermark || 'BALLS OF NEON'} · openfootball · public domain`, T.W / 2, G.footY);
   });
 }
