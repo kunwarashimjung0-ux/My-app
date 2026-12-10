@@ -506,6 +506,7 @@ function draftSeason(d) { return d.match.season; }
     uclSeasons.seasons.length === 15, `${uclSeasons.seasons.length}`);
 
   // ---- v07 country maze -------------------------------------------------
+  const cmStandings = require('../lib/stats').countryStandings();
   const cm = await (await fetch(`${BASE}/api/preview?template=country-maze`)).json();
   check('country maze previews without a fixture', cm.template === 'country-maze');
   check('the country field is the whole nation list, not a slice',
@@ -593,6 +594,25 @@ function draftSeason(d) { return d.match.season; }
   const off = Buffer.from(before);
   R.__ditherBuffer(off, 0);
   check('dither 0 is an exact no-op', off.equals(before));
+
+  // ---- file metadata (report: "numeric title metadata", "opaque filenames")
+  const cmMeta = R.__describe(require('../templates/country-maze'), cmStandings, 34);
+  check('a render carries a human title, not a number',
+    /most winning nation/i.test(cmMeta.title) && !/^\d+$/.test(cmMeta.title),
+    cmMeta.title);
+  check('the description states the real field and the tied leaders',
+    cmMeta.description.includes('187 nations')
+    && cmMeta.description.includes('583')
+    && cmMeta.description.includes('1872'),
+    cmMeta.description.slice(0, 80));
+  // competition ids are internal and must never reach the file
+  const h2hTpl = require('../templates/h2h-counter');
+  const h2hMeta = R.__describe(h2hTpl, idxAll.headToHead('Arsenal', 'Chelsea', { comps: ['pl'] }), 30);
+  check('the description names the competition, not its internal id',
+    h2hMeta.description.includes('Premier League') && !/\bpl\b/.test(h2hMeta.description),
+    h2hMeta.description.slice(0, 70));
+  check('every render credits the public-domain source',
+    /openfootball/.test(h2hMeta.description) && /public domain/.test(h2hMeta.description));
 
   console.log(`\n\x1b[1m${pass} passed, ${fail} failed\x1b[0m`);
   process.exit(fail ? 1 : 0);

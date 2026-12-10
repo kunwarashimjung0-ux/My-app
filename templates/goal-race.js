@@ -27,6 +27,12 @@ const META = {
   blurb: 'Two clubs\u2019 goal totals race each other, with the win-draw-loss ladder alongside.',
   input: 'pair',
   refs: 'v08 Real Madrid vs Barcelona goals',
+  // what the file says about itself: the real window, not a century of history
+  describe: (st) => ({
+    title: `${st.a} v ${st.b} - ${st.aGoals}-${st.bGoals} in goals`,
+    description: `Every ${st.a} v ${st.b} meeting from ${st.firstYear} to ${st.lastYear}, `
+      + `${st.totalMatches} games, racing goal totals (${st.aGoals}-${st.bGoals})`,
+  }),
 };
 
 // Laid out for 1920px of height with no dead band: crest, title, the two bars,

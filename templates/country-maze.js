@@ -28,6 +28,12 @@ const META = {
   input: 'none',
   dataset: 'countries',
   refs: 'v07 194 nations as flags',
+  describe: (st) => ({
+    title: 'The most winning nation in football',
+    description: `${st.fieldTeams} nations and ${st.matches.toLocaleString('en-GB')} `
+      + `internationals since ${st.span[0]}: `
+      + `${st.field[0].team} and ${st.field[1].team} share the lead on ${st.field[0].w} wins`,
+  }),
 };
 
 /**
