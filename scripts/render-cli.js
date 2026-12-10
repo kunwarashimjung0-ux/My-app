@@ -41,6 +41,8 @@ function resolve(input) {
     'most-beaten': require('../templates/most-beaten'),
   };
   const templateId = arg('--template', 'h2h-counter');
+  // --comp picks the league; every league-wide reader below is scoped to it
+  const comp = arg('--comp', 'pl');
   const template = TEMPLATES[templateId];
   if (!template) {
     console.error(`Unknown template "${templateId}". Try: ${Object.keys(TEMPLATES).join(', ')}`);
@@ -63,24 +65,25 @@ function resolve(input) {
   const meetingIdx = parseInt(arg('--meeting', '0'), 10) || 0;
   const seasonArg = arg('--season', null);
   const buildSeason = () => {
-    const list = stats.seasonList('pl');
+    const list = stats.seasonList(comp);
     const s0 = list.find((x) => x.season === seasonArg) || list[0];
-    const recap = stats.seasonRecap(s0.season, 'pl');
-    if (recap) recap.movers = stats.seasonMovers(s0.season, 'pl');
+    if (!s0) return null;
+    const recap = stats.seasonRecap(s0.season, comp);
+    if (recap) recap.movers = stats.seasonMovers(s0.season, comp);
     return recap;
   };
   const metricArg = arg('--metric', 'seasons');
-  const h = none ? (template.META.dataset === 'elimination' ? stats.elimination(metricArg)
+  const h = none ? (template.META.dataset === 'elimination' ? stats.elimination(metricArg, comp)
       : template.META.dataset === 'season' ? buildSeason()
-      : template.META.dataset === 'records' ? stats.records() : stats.allTimeTable('pl'))
+      : template.META.dataset === 'records' ? stats.records(comp) : stats.allTimeTable(comp))
     : single ? (template.META.dataset === 'beaten'
-      ? stats.beaten(a, { comp: (arg('--scope', 'pl') === 'all' ? null : 'pl') })
-      : stats.clubJourney(a))
-    : template.META.dataset === 'meeting' ? stats.matchDeepDive(a, b, meetingIdx)
-    : stats.headToHead(a, b);
+      ? stats.beaten(a, { comp: (arg('--scope', 'pl') === 'all' ? null : comp) })
+      : stats.clubJourney(a, comp))
+    : template.META.dataset === 'meeting' ? stats.matchDeepDive(a, b, meetingIdx, [comp])
+    : stats.headToHead(a, b, { comps: [comp] });
   if (!h) {
     console.error(single
-      ? `No seasons for ${a} in the available data.`
+      ? `No seasons for ${a} in ${comp} in the available data.`
       : `No meetings between ${a} and ${b} in the available data.`);
     process.exit(1);
   }
@@ -137,7 +140,15 @@ function resolve(input) {
     require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'make_audio.js')], { stdio: 'inherit' });
   }
 
-  console.log(`[cli] ${a} vs ${b} — ${h.totalMatches} matches, ${h.aWins}/${h.draws}/${h.bWins}`);
+  // describe whatever was actually built — a journey has no wins column and a
+  // league-wide template has no clubs at all
+  const desc = h.totalMatches != null
+    ? `${h.totalMatches} matches, ${h.aWins}/${h.draws}/${h.bWins}`
+    : h.seasons ? `${h.team} · ${h.seasons.length} ${comp} seasons · ${h.titles} titles`
+    : h.field ? `${h.field.length} clubs · ${h.label || ''}`.trim()
+    : h.matchCount != null ? `${h.matchCount} matches`
+    : `${comp}`;
+  console.log(`[cli] ${templateId} — ${desc}`);
   let last = -1;
   const res = await R.render({
     template,

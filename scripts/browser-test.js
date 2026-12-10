@@ -419,6 +419,37 @@ async function waitFor(fn, label, timeout = 15000) {
   check('most beaten frame endpoint renders', beatFrame.status === 200
     && beatFrame.headers.get('content-type') === 'image/png');
 
+  /* ------------------------------------------------ the competition picker */
+  // Switching league has to change the clubs offered AND the data behind them.
+  const compBtns = Array.from(doc.querySelectorAll('#compSeg button'));
+  check('a competition picker is offered', compBtns.length >= 6, `${compBtns.length} buttons`);
+  check('the picker starts on the Premier League',
+    doc.querySelector('#compSeg button.on')?.dataset.comp === 'pl',
+    doc.querySelector('#compSeg button.on')?.textContent);
+
+  const ligaBtn = compBtns.find((b) => b.dataset.comp === 'liga');
+  check('La Liga is in the picker', !!ligaBtn);
+  if (ligaBtn) {
+    ligaBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await sleep(1200);
+    check('switching league moves the active button',
+      doc.querySelector('#compSeg button.on')?.dataset.comp === 'liga');
+    check('switching league swaps in that league\'s clubs',
+      ['Barcelona', 'Real Madrid', 'Atlético Madrid'].includes($('teamA').value)
+      || ['Barcelona', 'Real Madrid', 'Atlético Madrid'].includes($('teamB').value),
+      `A=${$('teamA').value} B=${$('teamB').value}`);
+    check('switching league names the competition in the note',
+      /La Liga/.test($('compNote').textContent), $('compNote').textContent.slice(0, 60));
+
+    const raceBtn = doc.querySelector('#typeSeg button[data-template="alltime-race"]');
+    raceBtn.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+    await sleep(1400);
+    const ligaFrame = await fetch(`${BASE}/api/frame?template=alltime-race&comp=liga&t=6`);
+    check('a La Liga all-time frame renders', ligaFrame.status === 200
+      && ligaFrame.headers.get('content-type') === 'image/png');
+    check('the La Liga race previews', $('summary').classList.contains('show') || !$('warn').classList.contains('show'));
+  }
+
   // ---------------------------------------------------------------- teardown
   dom.window.close();
 

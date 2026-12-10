@@ -114,6 +114,14 @@
   }
   .types button b{display:block;font-size:15px;font-weight:700;margin-bottom:3px}
   .types button span{display:block;font-size:12px;color:#8e89a8;line-height:1.35}
+  .compseg{display:flex;flex-wrap:wrap;gap:6px}
+  .compseg button{
+    padding:7px 12px;border-radius:9px;border:1px solid rgba(255,255,255,.10);
+    background:rgba(255,255,255,.03);color:#cfc9e4;font-size:12.5px;font-weight:600;
+    cursor:pointer;transition:border-color .15s,background .15s,color .15s;
+  }
+  .compseg button:hover{border-color:rgba(255,255,255,.2)}
+  .compseg button.on{border-color:var(--pink);background:rgba(255,43,209,.10);color:#fff}
   .types button:hover{border-color:rgba(255,255,255,.2)}
   .types button.on{border-color:var(--pink);background:rgba(255,43,209,.10)}
   .types button.on span{color:#b9b3d0}
@@ -234,6 +242,14 @@
   <div class="grid">
     <!-- ---------------- controls ---------------- -->
     <div>
+      <div class="card">
+        <div class="label">Competition</div>
+        <div class="compseg" id="compSeg"></div>
+        <div class="assetnote" id="compNote">
+          Coverage starts at different years upstream, so a La Liga race covers fewer seasons than a Premier League one.
+        </div>
+      </div>
+
       <div class="card">
         <div class="label">Video type</div>
         <div class="types" id="typeSeg">
@@ -474,6 +490,7 @@ const $ = (id) => document.getElementById(id);
 const state = {
   template: 'h2h-counter', single: false, none: false, meeting: false, meetingIdx: 0, meetings: [],
   season: null, seasons: [], metric: 'seasons',
+  comp: 'pl',
   a: null, b: null, dur: 0, t: 0,
   bg: 'midnight', preset: 'standard', audio: 'lofi', question: 'DID YOU GUESS IT?',
   teams: [], foc: null, idx: 0, job: null, poll: null, hasResult: false,
@@ -645,9 +662,56 @@ setupPlayer('B');
 
 /* ---------------- teams ---------------- */
 async function loadTeams() {
+  // Every club stays selectable. Filtering this list to one competition looked
+  // tidy but made legitimate cross-division fixtures impossible to pick — the
+  // "these two have never met" story needs both clubs present. Each club carries
+  // its `comps`, so the competition picker can still choose sensible defaults.
   const r = await fetch('/api/teams');
   const d = await r.json();
   state.teams = d.teams;
+}
+/** Does this club appear in the current competition? */
+function inComp(t) {
+  return !t || !state.comp || !t.comps || t.comps.includes(state.comp);
+}
+
+/** The competitions the index actually has, with their real coverage. */
+function renderCompPicker(competitions) {
+  const box = $('compSeg');
+  if (!box) return;
+  const have = (competitions || []).filter((c) => c.matches > 0);
+  box.innerHTML = have.map((c) => `
+    <button data-comp="${c.id}" class="${c.id === state.comp ? 'on' : ''}"
+      title="${c.seasonCount} seasons · ${c.matches.toLocaleString()} matches">${c.name}</button>`).join('');
+  box.querySelectorAll('button').forEach((b) => {
+    b.onclick = async () => {
+      if (state.comp === b.dataset.comp) return;
+      state.comp = b.dataset.comp;
+      box.querySelectorAll('button').forEach((x) => x.classList.toggle('on', x.dataset.comp === state.comp));
+      const meta = have.find((c) => c.id === state.comp);
+      if ($('compNote') && meta) {
+        $('compNote').textContent = `${meta.name} · ${meta.seasonCount} seasons, ${meta.matches.toLocaleString()} matches. Coverage starts at different years upstream, so a long race here is not a long race in another league.`;
+      }
+      // the club list and every preview belong to the new competition
+      state.meetingIdx = 0;
+      state.seasons = [];
+      state.season = null;
+      // keep a club that plays here; otherwise fall back to one that does, and
+      // never land on the same club twice (two Athletic Bilbaos is not a fixture)
+      const here = state.teams.filter(inComp);
+      // decide both sides before touching state: pick() writes state.a/state.b,
+      // so reading them in the middle of the swap made B copy A's club
+      let nextA = inComp(state.a) ? state.a.name : null;
+      let nextB = inComp(state.b) ? state.b.name : null;
+      if (!nextA) nextA = (here.find((t) => t.name !== nextB) || here[0] || {}).name;
+      if (!nextB) nextB = (here.find((t) => t.name !== nextA) || here[0] || {}).name;
+      if (nextA) pick('A', nextA);
+      if (nextB) pick('B', nextB);
+      state.hasResult = false;
+      state.t = 0;
+      update();
+    };
+  });
 }
 function scoreTeam(t, q) {
   const n = t.name.toLowerCase(), s = q.toLowerCase();
@@ -743,7 +807,7 @@ function update() {
   const bArg = state.single ? '' : `&b=${encodeURIComponent(state.b.name)}`;
   const mArg = state.meeting ? `&meeting=${state.meetingIdx}` : '';
   if (state.meeting) loadMeetings();
-  fetch(`/api/preview?template=${state.template}&a=${encodeURIComponent(state.a.name)}${bArg}${mArg}&players=${playersQ}`)
+  fetch(`/api/preview?template=${state.template}&comp=${encodeURIComponent(state.comp)}&a=${encodeURIComponent(state.a.name)}${bArg}${mArg}&players=${playersQ}`)
     .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
     .then(({ ok, d }) => {
       if (!ok) {
@@ -806,7 +870,8 @@ function loadMeetings() {
   const key = state.a.name + '|' + state.b.name;
   if (key === meetingsFor) return;
   meetingsFor = key;
-  fetch(`/api/meetings?a=${encodeURIComponent(state.a.name)}&b=${encodeURIComponent(state.b.name)}`)
+  const compQ = state.comp ? `&comp=${encodeURIComponent(state.comp)}` : '';
+  fetch(`/api/meetings?a=${encodeURIComponent(state.a.name)}&b=${encodeURIComponent(state.b.name)}${compQ}`)
     .then((r) => r.json())
     .then((d) => {
       state.meetings = d.meetings || [];
@@ -839,7 +904,7 @@ function updateLeagueWide() {
   if (seasonType) loadSeasons();
   const seasonArg = seasonType && state.season ? `&season=${encodeURIComponent(state.season)}` : '';
   const metricArg = elimType ? `&season=${state.metric}` : '';
-  fetch(`/api/preview?template=${state.template}${seasonArg}${metricArg}`)
+  fetch(`/api/preview?template=${state.template}&comp=${encodeURIComponent(state.comp)}${seasonArg}${metricArg}`)
     .then((r) => r.json().then((d) => ({ ok: r.ok, d })))
     .then(({ ok, d }) => {
       if (!ok) { $('summary').classList.remove('show'); showWarn('Could not load the table.'); return; }
@@ -941,7 +1006,7 @@ let seasonsLoaded = false;
 function loadSeasons() {
   if (seasonsLoaded) return;
   seasonsLoaded = true;
-  fetch('/api/seasons')
+  fetch(`/api/seasons?comp=${encodeURIComponent(state.comp)}`)
     .then((r) => r.json())
     .then((d) => {
       state.seasons = d.seasons || [];
@@ -1284,6 +1349,7 @@ function fail(msg) {
   $('statusText').textContent = h.data
     ? `${h.data.matchCount.toLocaleString()} matches · ${h.data.seasonCount} seasons`
     : 'data not ingested';
+  renderCompPicker(h.data && h.data.competitions);
   await loadTeams();
   // a sensible opener
   const a = state.teams.find((t) => t.name === 'Arsenal');

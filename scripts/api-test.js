@@ -341,6 +341,73 @@ function draftSeason(d) { return d.match.season; }
   });
   check('a non-image upload is rejected', badUp.status === 400);
 
+  /* ------------------------------------------------ the other competitions */
+  // The app used to be England-only. These checks keep the five new leagues and
+  // the Champions League actually reachable, and keep the PL defaults intact.
+
+  const health = await (await fetch(`${BASE}/api/health`)).json();
+  const comps = health.data.competitions.filter((c) => c.matches > 0);
+  const ids = comps.map((c) => c.id).sort();
+  check('all five new leagues plus the cups are in the index',
+    ['bundesliga', 'champ', 'liga', 'liga2', 'ligue1', 'pl', 'seriea', 'ucl']
+      .every((id) => ids.includes(id)), ids.join(','));
+  check('health reports a real total, not a PL-only one',
+    health.data.matchCount > 40000, `${health.data.matchCount}`);
+
+  const raceFor = async (comp) => (await fetch(`${BASE}/api/preview?template=alltime-race&comp=${comp}`)).json();
+  const plRace = await raceFor('pl');
+  check('omitting comp is still the Premier League',
+    plRace.comp === 'pl' && plRace.top[0].team === 'Manchester United', plRace.top[0].team);
+
+  const ligaRace = await raceFor('liga');
+  check('La Liga has its own all-time table',
+    ligaRace.comp === 'liga' && ligaRace.top[0].team === 'Barcelona' && ligaRace.top[0].pts > 700,
+    `${ligaRace.top[0].team} ${ligaRace.top[0].pts}`);
+  check('La Liga covers fewer seasons than the Premier League',
+    ligaRace.seasons.length < plRace.seasons.length,
+    `${ligaRace.seasons.length} vs ${plRace.seasons.length}`);
+
+  const uclRace = await raceFor('ucl');
+  // the preview ships only the top slice; the field size is the real signal
+  check('the Champions League is not rejected as an incomplete season',
+    uclRace.teamCount > 100 && uclRace.skipped.length === 0 && uclRace.top.length === 12,
+    `${uclRace.teamCount} clubs, ${uclRace.skipped.length} skipped`);
+  check('Real Madrid lead the Champions League',
+    uclRace.top[0].team === 'Real Madrid', uclRace.top[0].team);
+
+  const cupJourney = await (await fetch(
+    `${BASE}/api/preview?template=club-journey&comp=ucl&a=Real%20Madrid`)).json();
+  check('a cup title is a final won, not a table position',
+    cupJourney.titles === 6, `${cupJourney.titles} European Cups`);
+  check('a cup journey does not invent promotions',
+    cupJourney.promotions === 0, `${cupJourney.promotions}`);
+
+  const barca = await (await fetch(
+    `${BASE}/api/preview?template=club-journey&comp=liga&a=Barcelona`)).json();
+  check('Barcelona won six La Liga titles in the loaded window',
+    barca.titles === 6, `${barca.titles}`);
+
+  const ligaTeams = await (await fetch(`${BASE}/api/teams?comp=liga`)).json();
+  check('the club list can be narrowed to one league',
+    ligaTeams.count > 30 && ligaTeams.teams.every((t) => t.comps.includes('liga')),
+    `${ligaTeams.count} La Liga clubs`);
+
+  const allTeams = await (await fetch(`${BASE}/api/teams`)).json();
+  check('every club is selectable, not just the first 200',
+    allTeams.count > 300 && allTeams.teams.some((t) => t.name === 'Tottenham Hotspur'),
+    `${allTeams.count} clubs`);
+
+  // a cup has no league table, and the app says so instead of drawing a fake one
+  const cupRecap = await fetch(`${BASE}/api/preview?template=season-recap&comp=ucl`);
+  const cupRecapBody = await cupRecap.json();
+  check('a cup season recap is refused with a reason',
+    cupRecap.status === 404 && cupRecapBody.error === 'no_dataset'
+    && /cup/i.test(cupRecapBody.message), cupRecapBody.message);
+
+  const uclSeasons = await (await fetch(`${BASE}/api/seasons?comp=ucl`)).json();
+  check('the Champions League still offers its seasons to the picker',
+    uclSeasons.seasons.length === 15, `${uclSeasons.seasons.length}`);
+
   console.log(`\n\x1b[1m${pass} passed, ${fail} failed\x1b[0m`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('HARNESS ERROR', e.message); process.exit(2); });

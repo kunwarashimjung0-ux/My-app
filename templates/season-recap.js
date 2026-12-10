@@ -16,6 +16,7 @@
 const T = require('../lib/theme');
 const D = require('../lib/draw');
 const { club, shortDisplay } = require('../lib/clubs');
+const { competitionShort } = require('../lib/stats');
 
 const META = {
   id: 'season-recap',
@@ -101,7 +102,7 @@ function draw(ctx, t, rec, opts = {}) {
     ctx.font = `600 25px ${T.FONT.semi}`;
     ctx.fillStyle = 'rgba(255,255,255,0.46)';
     ctx.fillText(
-      `${rec.comp === 'pl' ? 'PREMIER LEAGUE' : 'CHAMPIONSHIP'} · ${rec.matchCount} MATCHES`,
+      `${competitionShort(rec.comp)} · ${rec.matchCount} MATCHES`,
       T.W / 2, G.subY,
     );
   });

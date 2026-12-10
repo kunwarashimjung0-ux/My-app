@@ -14,6 +14,7 @@
 const T = require('../lib/theme');
 const D = require('../lib/draw');
 const { club, shortDisplay } = require('../lib/clubs');
+const { competitionShort, titleLabel } = require('../lib/stats');
 
 const META = {
   id: 'club-journey',
@@ -363,7 +364,7 @@ function draw(ctx, t, j, opts = {}) {
       ctx.font = `700 26px ${T.FONT.bold}`;
       ctx.fillStyle = 'rgba(255,255,255,0.44)';
       ctx.fillText(cur.season, x0 + 34, G.cardY + 46);
-      const div = cur.comp === 'pl' ? 'PREMIER LEAGUE' : 'CHAMPIONSHIP';
+      const div = competitionShort(cur.comp);
       ctx.font = `600 20px ${T.FONT.semi}`;
       ctx.fillStyle = 'rgba(255,255,255,0.28)';
       ctx.fillText(div, x0 + 34, G.cardY + 76);
@@ -417,10 +418,10 @@ function ord(p) {
 
 function drawTallies(ctx, t, j, tm, A) {
   const items = [
-    { key: 'titles', label: 'PL TITLES', colour: '#ffd447' },
+    { key: 'titles', label: titleLabel(j.comp), colour: '#ffd447' },
     { key: 'promotions', label: 'PROMOTED', colour: '#48f0a0' },
     { key: 'relegations', label: 'RELEGATED', colour: '#ff3b5c' },
-  ];
+  ].filter((it) => j.comp !== 'ucl' || it.key === 'titles');
 
   // count up as the comet passes each event
   const n = j.seasons.length;
@@ -429,7 +430,11 @@ function drawTallies(ctx, t, j, tm, A) {
     let v = 0;
     for (let i = 0; i < n; i++) {
       const x = j.seasons[i];
-      if (x.outcome !== 'champions' || x.comp !== 'pl' || head < i) continue;
+      // count only the top flight (or the cup) as a title: a Championship win
+      // is a division title, not the trophy this video is counting
+      const topTier = x.comp === 'pl' || x.comp === 'liga' || x.comp === 'seriea'
+        || x.comp === 'bundesliga' || x.comp === 'ligue1' || x.comp === 'ucl';
+      if (x.outcome !== 'champions' || !topTier || head < i) continue;
       v++;
     }
     return v;
@@ -444,7 +449,9 @@ function drawTallies(ctx, t, j, tm, A) {
   };
 
   const gap = 22;
-  const w = (T.W - 180 - gap * 2) / 3;
+  // a cup journey reports one tally, not three: size the row to what is drawn
+  const cols = Math.max(items.length, 1);
+  const w = (T.W - 180 - gap * (cols - 1)) / cols;
 
   items.forEach((item, i) => {
     const value = item.key === 'titles' ? reachedTitle()

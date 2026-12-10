@@ -20,6 +20,7 @@
 const T = require('../lib/theme');
 const D = require('../lib/draw');
 const { club, shortDisplay } = require('../lib/clubs');
+const { competitionName } = require('../lib/stats');
 
 const META = {
   id: 'most-beaten',
@@ -253,7 +254,7 @@ function drawTiers(ctx, t, b, tm) {
     );
     ctx.font = `600 22px ${T.FONT.semi}`;
     ctx.fillStyle = 'rgba(255,255,255,0.34)';
-    ctx.fillText('Premier League only · every season in the data', T.W / 2, y + 92);
+    ctx.fillText(`${b.comp ? competitionName(b.comp) : 'All competitions'} only · every season in the data`, T.W / 2, y + 92);
   });
 }
 
@@ -321,7 +322,7 @@ function draw(ctx, t, b, opts = {}) {
     ctx.font = `600 25px ${T.FONT.semi}`;
     ctx.fillStyle = 'rgba(255,255,255,0.5)';
     ctx.fillText(
-      `PREMIER LEAGUE · ${b.total} WINS · ${b.opponentCount} OPPONENTS`,
+      `${b.comp ? competitionName(b.comp).toUpperCase() : 'ALL COMPETITIONS'} · ${b.total} WINS · ${b.opponentCount} OPPONENTS`,
       T.W / 2, G.subY,
     );
   });

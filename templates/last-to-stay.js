@@ -134,7 +134,7 @@ function draw(ctx, t, elim, opts = {}) {
 
     ctx.font = `600 21px ${T.FONT.semi}`;
     ctx.fillStyle = 'rgba(255,255,255,0.36)';
-    ctx.fillText(`ALL ${total} CLUBS · 2000-01 → 2025-26`, T.W / 2, G.kickerY + 94);
+    ctx.fillText(`ALL ${total} CLUBS · ${elim.first} → ${elim.last}`, T.W / 2, G.kickerY + 94);
   });
 
   /* ---------------- the ring ---------------- */

@@ -16,6 +16,7 @@
 const T = require('../lib/theme');
 const D = require('../lib/draw');
 const { club, shortDisplay } = require('../lib/clubs');
+const { competitionShort } = require('../lib/stats');
 
 const META = {
   id: 'alltime-race',
@@ -153,7 +154,7 @@ function draw(ctx, t, race, opts = {}) {
     ctx.fillText('THE ALL-TIME', T.W / 2, G.titleY);
     ctx.font = `800 66px ${T.FONT.black}`;
     ctx.fillStyle = D.shade('#6cabdd', 0.35);
-    ctx.fillText('PREMIER LEAGUE', T.W / 2, G.titleY2);
+    ctx.fillText(competitionShort(race.comp), T.W / 2, G.titleY2);
 
     ctx.font = `600 28px ${T.FONT.semi}`;
     ctx.fillStyle = 'rgba(255,255,255,0.52)';
@@ -316,7 +317,7 @@ function draw(ctx, t, race, opts = {}) {
       ctx.textBaseline = 'middle';
       ctx.font = `700 20px ${T.FONT.bold}`;
       ctx.fillStyle = 'rgba(255,255,255,0.34)';
-      ctx.fillText('MOST POINTS IN PREMIER LEAGUE HISTORY', T.W / 2, G.listBottom + 36);
+      ctx.fillText(`MOST POINTS IN ${competitionShort(race.comp)} HISTORY`, T.W / 2, G.listBottom + 36);
 
       // the champion's badge, ball until a crest is uploaded
       D.badge(ctx, T.W / 2, G.listBottom + 104, 52, cc, {

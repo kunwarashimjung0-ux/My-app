@@ -38,32 +38,51 @@ const TEMPLATES = {
  */
 const inputOf = (tpl) => (tpl.META && tpl.META.input) || 'pair';
 
-/** Build the stats bundle a template wants, or null if there is no data. */
-function bundleFor(tpl, a, b, third) {
+/** Competitions the index actually has matches for. */
+function knownComps() {
+  return stats.meta().competitions.filter((c) => c.matches > 0).map((c) => c.id);
+}
+
+/** Clamp a caller-supplied competition to one we have data for. */
+function compOf(raw, fallback = 'pl') {
+  const known = knownComps();
+  const c = String(raw || '').trim();
+  return known.includes(c) ? c : fallback;
+}
+
+/**
+ * Build the stats bundle a template wants, or null if there is no data.
+ *
+ * `comp` is the competition the video is about. Every league-wide template and
+ * every per-club record is scoped to it, so a Premier League video stays a
+ * Premier League video now that La Liga and the Champions League are loaded.
+ */
+function bundleFor(tpl, a, b, third, comp = 'pl') {
   const kind = inputOf(tpl);
   if (kind === 'none') {
     // league-wide templates pick their own dataset
     if (tpl.META.dataset === 'elimination') {
       const metric = third === 'points' ? 'points' : 'seasons';
-      return stats.elimination(metric);
+      return stats.elimination(metric, comp);
     }
     if (tpl.META.dataset === 'season') {
-      const season = stats.seasonList('pl').find((x) => x.season === third)
-        || stats.seasonList('pl')[0];
-      const recap = stats.seasonRecap(season.season, 'pl');
-      if (recap) recap.movers = stats.seasonMovers(season.season, 'pl');
+      const list = stats.seasonList(comp);
+      const season = list.find((x) => x.season === third) || list[0];
+      if (!season) return null;
+      const recap = stats.seasonRecap(season.season, comp);
+      if (recap) recap.movers = stats.seasonMovers(season.season, comp);
       return recap;
     }
-    return tpl.META.dataset === 'records' ? stats.records() : stats.allTimeTable('pl');
+    return tpl.META.dataset === 'records' ? stats.records(comp) : stats.allTimeTable(comp);
   }
   if (kind === 'single') {
     // a single club can be asked for its journey or its record against everyone
-    if (tpl.META.dataset === 'beaten') return stats.beaten(a, { comp: third !== 'all' ? 'pl' : null });
-    return stats.clubJourney(a);
+    if (tpl.META.dataset === 'beaten') return stats.beaten(a, { comp: third === 'all' ? null : comp });
+    return stats.clubJourney(a, comp);
   }
   // a template can ask for one specific meeting rather than the whole record
-  if (tpl.META.dataset === 'meeting') return stats.matchDeepDive(a, b, third);
-  return stats.headToHead(a, b);
+  if (tpl.META.dataset === 'meeting') return stats.matchDeepDive(a, b, third, [comp]);
+  return stats.headToHead(a, b, { comps: [comp] });
 }
 
 /** Resolve a user-supplied team string to a canonical name in the index. */
@@ -109,7 +128,14 @@ app.get('/api/teams', (req, res) => {
   const q = String(req.query.q || '').toLowerCase().trim();
   let list = stats.teams();
   if (q) list = list.filter((t) => t.name.toLowerCase().includes(q));
-  const out = list.slice(0, 200).map((t) => {
+  // with eight competitions in one index, a picker for La Liga must not offer
+  // Arsenal; comp is optional so the unscoped list still works
+  const comp = req.query.comp ? compOf(req.query.comp, null) : null;
+  if (comp) list = list.filter((t) => t.comps && t.comps.includes(comp));
+  // No silent cap. The old 200-row slice was fine for 46 English clubs and is
+  // catastrophic at 331: clubs falling alphabetically after the cut (Tottenham,
+  // Yeovil) vanished from the picker entirely. The payload is small; send it all.
+  const out = list.map((t) => {
     const c = club(t.name);
     // nicknames that point at this club, so the UI can search "spurs"
     const nicks = Object.entries(NICKS).filter(([, target]) => target === t.name).map(([k]) => k);
@@ -120,6 +146,9 @@ app.get('/api/teams', (req, res) => {
       c1: c.c1,
       c2: c.c2,
       nicks,
+      // which competitions this club plays in — lets the client keep sensible
+      // defaults when the user switches league without hiding other clubs
+      comps: t.comps || [],
       first: t.first,
       last: t.last,
       matches: t.n,
@@ -146,11 +175,25 @@ function preview(req, res) {
   if (pair && !b) return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
   if (pair && a === b) return res.status(400).json({ error: 'pick two different clubs' });
 
-  const full = bundleFor(tpl, a, b, req.query.season || req.query.meeting);
+  const comp = compOf(req.query.comp);
+  const full = bundleFor(tpl, a, b, req.query.season || req.query.meeting, comp);
   if (!full) {
+    // Three different empty cases, and "X and Y have never met" only fits one.
+    if (kind === 'none') {
+      const why = tpl.META.dataset === 'season'
+        ? `${stats.competitionName(comp)} is a cup: it has no league table to recap. Pick a league.`
+        : `No ${stats.competitionName(comp)} data for that request.`;
+      return res.status(404).json({ error: 'no_dataset', message: why });
+    }
+    if (kind === 'single') {
+      return res.status(404).json({
+        error: 'no_seasons',
+        message: `${a} has no ${stats.competitionName(comp)} seasons in the available data.`,
+      });
+    }
     return res.status(404).json({
       error: 'no_meetings',
-      message: `${a} and ${b} have never met in the available data (2000-01 onward).`,
+      message: `${a} and ${b} have no ${stats.competitionName(comp)} meetings in the available data (2000-01 onward).`,
     });
   }
   if (kind === 'none') {
@@ -160,6 +203,7 @@ function preview(req, res) {
       const { order, field, ...rest } = full;
       return res.json({
         template,
+        comp,
         input: 'none',
         ...rest,
         previewOrder: order.slice(0, 6).map((r) => ({ team: r.team, score: r.score })),
@@ -170,9 +214,10 @@ function preview(req, res) {
       const { table, top4, bottom3, ...rest } = full;
       return res.json({
         template,
+        comp,
         input: 'none',
         ...rest,
-        seasonCount: stats.seasonList('pl').length,
+        seasonCount: stats.seasonList(comp).length,
         duration: tpl.duration(full, {}),
       });
     }
@@ -181,6 +226,7 @@ function preview(req, res) {
       const { byTotal, byMargin, ...rest } = full;
       return res.json({
         template,
+        comp,
         input: 'none',
         ...rest,
         duration: tpl.duration(full, {}),
@@ -189,6 +235,7 @@ function preview(req, res) {
     const { frames, final, ...rest } = full;
     return res.json({
       template,
+      comp,
       input: 'none',
       ...rest,
       top: final.slice(0, 12),
@@ -203,6 +250,7 @@ function preview(req, res) {
       const { ladder, rows, ...rest } = full;
       return res.json({
         template,
+        comp,
         input: 'single',
         ...rest,
         aClub: club(full.team),
@@ -215,6 +263,7 @@ function preview(req, res) {
     const { seasons, ...rest } = full;
     return res.json({
       template,
+      comp,
       input: 'single',
       ...rest,
       seasonCount: seasons.length,
@@ -228,6 +277,7 @@ function preview(req, res) {
     const { meetings, before, after, ...rest } = full;
     return res.json({
       template,
+      comp,
       input: 'pair',
       meeting: true,
       ...rest,
@@ -241,6 +291,7 @@ function preview(req, res) {
   const { chips, series, ...rest } = full;
   res.json({
     template,
+    comp,
     input: 'pair',
     ...rest,
     aClub: club(full.a),
@@ -258,8 +309,14 @@ app.get('/api/meetings', (req, res) => {
   const a = resolveTeam(req.query.a);
   const b = resolveTeam(req.query.b);
   if (!a || !b) return res.status(400).json({ error: 'unknown_team' });
-  const list = stats.meetings(a, b);
+  // comp picks the frame: the domestic ladder by default, or one competition,
+  // or everything. The picker must offer exactly what the deep dive will use.
+  const comp = compOf(req.query.comp);
+  const list = req.query.scope === 'all'
+    ? stats.meetings(a, b)
+    : stats.meetings(a, b, stats.frameFor(comp));
   res.json({
+    comp,
     count: list.length,
     meetings: list.map((m, i) => ({
       i, date: m.date, season: m.season, comp: m.comp,
@@ -288,7 +345,8 @@ app.get('/api/frame', async (req, res) => {
     const rb = pair ? resolveTeam(b) : null;
     if (kind !== 'none' && !ra) return res.status(400).json({ error: 'unknown_team' });
     if (pair && !rb) return res.status(400).json({ error: 'unknown_team' });
-    const h = bundleFor(tpl, ra, rb, req.query.season || req.query.meeting);
+    const comp = compOf(req.query.comp);
+    const h = bundleFor(tpl, ra, rb, req.query.season || req.query.meeting, comp);
     if (!h) return res.status(404).json({ error: 'no_meetings' });
     const dur = tpl.duration(h, { features: pair ? players : [] });
     const tt = Math.max(0, Math.min(parseFloat(t) || 0, dur - 0.05));
@@ -364,7 +422,8 @@ app.post('/api/render', (req, res) => {
     return res.status(400).json({ error: 'unknown_team', message: 'Could not find one of those clubs.' });
   }
 
-  const h = bundleFor(tpl, ra, rb, (req.body && (req.body.season || req.body.meeting)));
+  const comp = compOf(req.body && req.body.comp);
+  const h = bundleFor(tpl, ra, rb, (req.body && (req.body.season || req.body.meeting)), comp);
   if (!h) return res.status(404).json({ error: 'no_meetings' });
 
   const id = crypto.randomBytes(8).toString('hex');
@@ -410,7 +469,8 @@ app.post('/api/render-sync', async (req, res) => {
     const rb = pair ? resolveTeam(b) : null;
     if (kind !== 'none' && !ra) return res.status(400).json({ error: 'bad request' });
     if (pair && !rb) return res.status(400).json({ error: 'bad request' });
-    const h = bundleFor(tpl, ra, rb, (req.body || {}).season || (req.body || {}).meeting);
+    const comp = compOf((req.body || {}).comp);
+    const h = bundleFor(tpl, ra, rb, (req.body || {}).season || (req.body || {}).meeting, comp);
     if (!h) return res.status(400).json({ error: 'bad request' });
     const r = await R.render({ template: tpl, stats: h, preset, bg, credits: { question } });
     res.json(r);
@@ -435,5 +495,12 @@ app.listen(PORT, '0.0.0.0', () => {
   const meta = (() => { try { return stats.meta(); } catch { return null; } })();
   console.log(`[balls-of-neon] listening on 0.0.0.0:${PORT}`);
   console.log(`[balls-of-neon] ffmpeg: ${ffmpeg.version() || 'NOT FOUND'}`);
-  console.log(`[balls-of-neon] data: ${meta ? `${meta.matchCount} matches, ${meta.teamCount} teams` : 'NOT INGESTED — run npm run ingest'}`);
+  if (!meta) {
+    console.log('[balls-of-neon] data: NOT INGESTED — run npm run ingest');
+    return;
+  }
+  const comps = (meta.competitions || []).filter((c) => c.matches > 0);
+  const span = meta.seasons && meta.seasons.length === 2 ? `${meta.seasons[0]}..${meta.seasons[1]}` : '';
+  console.log(`[balls-of-neon] data: ${meta.matchCount} matches, ${meta.teamCount} teams, ${meta.seasonCount} seasons${span ? ` (${span})` : ''}`);
+  console.log(`[balls-of-neon] comps: ${comps.map((c) => `${c.id} ${c.matches}`).join(' · ')}`);
 });

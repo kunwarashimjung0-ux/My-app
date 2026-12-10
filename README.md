@@ -164,7 +164,8 @@ Length adapts to the fixture count (16 s minimum, 50 s maximum).
 
 **Club journey** — one club across every season, as a line through the league ladder.
 
-**All-time race** — all 46 clubs racing up the all-time table, twelve bars on screen.
+**All-time race** — every club in the chosen competition racing up the all-time table, twelve bars on
+screen (46 in the Premier League, 127 in the Champions League).
 
 **Record breakers** — the biggest thrashings, the nine-goal games, the wildest scores.
 
@@ -215,13 +216,39 @@ set failed at all three:
 
 ## Data
 
-[openfootball/england](https://github.com/openfootball/england) — **public domain (CC0)**.
+Six [openfootball](https://github.com/openfootball) repositories — **public domain (CC0)** — parsed
+into one flat index at `data/matches.json`:
 
-- 27 seasons, 2000-01 → 2026-27
-- 20,553 matches, 65 clubs (Premier League + Championship)
-- 380 matches per completed PL season, parsed into a flat index at `data/matches.json`
+| Competition | id | Source | From | Matches |
+|---|---|---|---|---|
+| Premier League | `pl` | `openfootball/england` | 2000-01 | 9,500 |
+| Championship | `champ` | `openfootball/england` | 2000-01 | 11,053 |
+| La Liga | `liga` | `openfootball/espana` | 2012-13 | 3,489 |
+| La Liga 2 | `liga2` | `openfootball/espana` | 2012-13 | 4,280 |
+| Serie A | `seriea` | `openfootball/italy` | 2013-14 | 3,090 |
+| Bundesliga | `bundesliga` | `openfootball/deutschland` | 2010-11 | 3,402 |
+| Ligue 1 | `ligue1` | `openfootball/europe` (`france/`) | 2014-15 | 3,976 |
+| Champions League | `ucl` | `openfootball/champions-league` | 2011-12 | 1,997 |
 
-Every scoreline in every video is a real result. Nothing is invented.
+**40,787 matches, 331 clubs, 27 seasons (2000-01 → 2026-27).** Every scoreline in every video is a
+real result. Nothing is invented.
+
+### What each competition means for the video types
+
+- **Coverage is uneven, and the app says so.** Upstream starts each league at a different year, so a
+  La Liga "all-time" race covers 10 seasons while the Premier League covers 25. The competition
+  picker shows each league's real season and match count before you render.
+- **Cups are not leagues.** The Champions League is a group stage plus knockout rounds, so there is
+  no round-robin completeness rule and no league table to win — a club's European Cup count is the
+  number of **finals won**. Shootout wins are recorded (`pens: 1`) so a penalty win is a trophy but
+  never a match win.
+- **A club's journey follows its pyramid.** Asking for Leicester City's Premier League journey
+  includes its Championship seasons, because that is how a promotion becomes visible. The same holds
+  for La Liga / La Liga 2.
+- **Everything defaults to the Premier League.** `comp` is an explicit parameter on every endpoint;
+  omit it and nothing about the existing English behaviour changes.
+
+Regenerate with `npm run ingest` (fetching the six repos is cached under `data/cache/`).
 
 ****Crests are never fetched or bundled** — they are trademarked. By default each club renders as a
 colour-coded neon monogram from `lib/clubs.js`, keyed to the club's real colours. If you want a
@@ -338,8 +365,8 @@ at full resolution and looking at them. The two together cover what a browser wo
 
 | Method | Path | Purpose |
 |---|---|---|
-| `GET` | `/api/health` | ffmpeg version, data summary, presets |
-| `GET` | `/api/teams?q=` | search clubs (name, short name, code, nickname) |
+| `GET` | `/api/health` | ffmpeg version, data summary, competitions, presets |
+| `GET` | `/api/teams?q=&comp=` | search clubs (name, short name, code, nickname) |
 | `GET` | `/api/h2h?a=&b=` | computed head-to-head record |
 | `GET` | `/api/frame?a=&b=&t=&bg=` | one PNG frame (the live preview) |
 | `POST` | `/api/upload/crest` | raw image body → normalised crest |
@@ -347,6 +374,12 @@ at full resolution and looking at them. The two together cover what a browser wo
 | `DELETE` | `/api/upload/:id` | remove an upload |
 | `POST` | `/api/render` | start a render → `{ id }` |
 | `GET` | `/api/render/:id` | poll progress → `{ state, progress, result }` |
+
+Every data endpoint takes an optional **`comp`** — one of `pl`, `champ`, `liga`, `liga2`, `seriea`,
+`bundesliga`, `ligue1`, `ucl`. It defaults to `pl`, so existing calls behave exactly as before.
+`GET /api/preview?template=alltime-race&comp=ucl` is a Champions League video; the reply echoes the
+`comp` it was built for. `/api/teams?comp=liga` narrows the club list to La Liga. Unknown ids fall
+back to `pl` rather than guessing.
 | `POST` | `/api/render-sync` | blocking render (scripts/tests) |
 
 Team names are forgiving: `"Arsenal"`, `"ARS"`, `"Spurs"`, `"Man U"` and `"Wolves"` all resolve.
