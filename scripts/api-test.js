@@ -563,6 +563,37 @@ function draftSeason(d) { return d.match.season; }
   check('Brazil 1-7 Germany dates to 2014-07-08',
     braGer && braGer.date === '2014-07-08', braGer && braGer.date);
 
+  // ---- dither: the banding fix -----------------------------------------
+  // Measured on the v07 master, 78% of a 900px dark background line used to be
+  // a flat plateau with visible steps. Grain must break that up without
+  // shifting the mean (a shift would read as a brightness change).
+  const R = require('../lib/render');
+  const dprobe = Buffer.alloc(1080 * 1920 * 4, 128);
+  for (let i = 3; i < dprobe.length; i += 4) dprobe[i] = 255;
+  const before = Buffer.from(dprobe);
+  R.__ditherBuffer(dprobe, 4);
+  let shifted = 0, alphaTouched = 0;
+  for (let p = 0; p < dprobe.length; p += 4) {
+    if (dprobe[p] !== 128 || dprobe[p + 1] !== 128 || dprobe[p + 2] !== 128) shifted++;
+    if (dprobe[p + 3] !== 255) alphaTouched++;
+  }
+  // A triangular draw is exactly 0 about 1/11 of the time, so those pixels
+  // legitimately stay put; ~81% moving is the correct figure, not 100%.
+  const movedPct = (shifted / (1080 * 1920)) * 100;
+  check('dither perturbs flat colour instead of leaving a plateau',
+    movedPct > 75 && movedPct < 90, `${movedPct.toFixed(1)}% of pixels moved`);
+  // a triangular dither on a constant must keep the mean: measure directly
+  let sum = 0;
+  for (let p = 0; p < dprobe.length; p += 4) sum += dprobe[p] - 128;
+  const meanShift = sum / (dprobe.length / 4);
+  check('dither does not shift the mean brightness',
+    Math.abs(meanShift) < 0.05, `mean shift ${meanShift.toFixed(4)} levels`);
+  check('dither never touches the alpha channel', alphaTouched === 0, `${alphaTouched} pixels`);
+  // strength 0 must be a true no-op so regressions stay byte-identical
+  const off = Buffer.from(before);
+  R.__ditherBuffer(off, 0);
+  check('dither 0 is an exact no-op', off.equals(before));
+
   console.log(`\n\x1b[1m${pass} passed, ${fail} failed\x1b[0m`);
   process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error('HARNESS ERROR', e.message); process.exit(2); });

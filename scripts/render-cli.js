@@ -94,6 +94,10 @@ function resolve(input) {
   // no default here: leaving it unset lets lib/render pick the competition's
   // own background. Defaulting to 'midnight' silently overrode the theme, so a
   // La Liga video came out indigo.
+  // dither strength in 8-bit levels; 0 turns the grain off (byte-identical
+  // regressions, or a fast draft)
+  const ditherArg = arg('--dither', null);
+  const dither = ditherArg == null ? undefined : Number(ditherArg);
   const bg = arg('--bg', null);
   const audioName = arg('--audio', 'lofi');
   // No generic default: a template that ships its own hook (the country maze
@@ -166,6 +170,7 @@ function resolve(input) {
     audio: bed && fs.existsSync(bed) ? { path: bed } : null,
     assets,
     credits: { question, features: players },
+    dither,
     onProgress: (p) => {
       const pct = Math.round(p * 100);
       if (pct !== last && pct % 10 === 0) {
