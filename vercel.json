@@ -7,7 +7,7 @@
     "api/index.js": {
       "maxDuration": 300,
       "memory": 2048,
-      "includeFiles": "{data/matches.json,fonts/**,media/audio/**}"
+      "includeFiles": "{data/matches.json,fonts/**,media/audio/**,bin/**}"
     }
   },
   "rewrites": [

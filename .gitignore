@@ -15,3 +15,7 @@ data/cache/
 
 # test fixtures are small and worth keeping, but generated uploads are not
 analysis/testdata/*.tmp
+
+# the ffmpeg binary is staged at deploy time by scripts/vercel-build.js —
+# 65 MB has no business in git, and bin/ is an override others can still add
+bin/ffmpeg
